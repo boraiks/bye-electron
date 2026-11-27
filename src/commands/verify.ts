@@ -34,6 +34,13 @@ export function renderVerifyReport(report: VerifyReport): string {
 
   if (report.cargoCheck.ran) {
     lines.push(`Cargo Check  : ${report.cargoCheck.passed ? "PASSED" : "FAILED"}`);
+    if (!report.cargoCheck.passed && report.cargoCheck.output) {
+      lines.push("");
+      lines.push("Cargo Check Output");
+      for (const l of report.cargoCheck.output.split(/\r?\n/).slice(-12)) {
+        lines.push(`  ${l}`);
+      }
+    }
   }
 
   const remaining = p.commands.filter((c) => !c.implemented);

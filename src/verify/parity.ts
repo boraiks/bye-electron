@@ -319,11 +319,12 @@ export function runVerify(options: VerifyOptions): VerifyReport {
     passed: null as boolean | null,
     output: null as string | null,
   };
-  const cargoToml = resolve(rootDir, "src-tauri", "Cargo.toml");
+  const srcTauriDir = resolve(rootDir, "src-tauri");
+  const cargoToml = resolve(srcTauriDir, "Cargo.toml");
   if (options.cargoCheck && existsSync(cargoToml)) {
     cargoCheck.ran = true;
-    const res = spawnSync("cargo", ["check", "--manifest-path", cargoToml], {
-      cwd: rootDir,
+    const res = spawnSync("cargo", ["check"], {
+      cwd: srcTauriDir,
       encoding: "utf8",
       timeout: 180_000,
     });
