@@ -40,6 +40,16 @@ test("scaffold generates valid Tauri v2 files, plugins, commands, and working fr
     assert.match(libRs, /tauri_plugin_dialog::init\(\)/);
     assert.match(libRs, /commands::notes_save,/);
 
+    // Valid PNG and ICO placeholder icons must be generated for Windows/macOS/Linux tauri-build
+    const pngBytes = readFileSync(join(dir, "src-tauri/icons/icon.png"));
+    assert.equal(pngBytes[0], 137);
+    assert.equal(pngBytes[1], 80);
+    assert.equal(pngBytes[2], 78);
+    assert.equal(pngBytes[3], 71);
+    const icoBytes = readFileSync(join(dir, "src-tauri/icons/icon.ico"));
+    assert.equal(icoBytes.readUInt16LE(0), 0);
+    assert.equal(icoBytes.readUInt16LE(2), 1);
+
     // Second run without --force must skip existing src-tauri files
     const second = scaffoldProject({ targetDir: dir });
     const skippedCargo = second.files.find((f) => f.relPath === "src-tauri/Cargo.toml");

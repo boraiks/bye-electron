@@ -3,6 +3,7 @@ import { dirname, relative, resolve } from "node:path";
 import type { ScanReport } from "../scanner/types.js";
 import type { GeneratedFile, ScaffoldOptions, ScaffoldResult } from "./types.js";
 import { generateFrontendShim } from "./bridge.js";
+import { buildPlaceholderIco, buildPlaceholderPng } from "./icons.js";
 
 const PLUGIN_INIT_MAP: Record<string, { crateIdent: string; initExpr: string }> = {
   "tauri-plugin-clipboard-manager": {
@@ -191,6 +192,7 @@ function buildTauriConf(
     bundle: {
       active: true,
       targets: "all",
+      icon: ["icons/icon.png", "icons/icon.ico"],
     },
   };
   return JSON.stringify(conf, null, 2) + "\n";
@@ -304,7 +306,7 @@ fn main() {
 function writeManagedFile(
   rootDir: string,
   relPath: string,
-  content: string,
+  content: string | Buffer,
   force: boolean,
   dryRun: boolean
 ): GeneratedFile {
@@ -315,7 +317,11 @@ function writeManagedFile(
   }
   if (!dryRun) {
     mkdirSync(dirname(absPath), { recursive: true });
-    writeFileSync(absPath, content, "utf8");
+    if (Buffer.isBuffer(content)) {
+      writeFileSync(absPath, content);
+    } else {
+      writeFileSync(absPath, content, "utf8");
+    }
   }
   return { relPath, action: exists ? "overwritten" : "created" };
 }
@@ -414,6 +420,16 @@ export function runScaffold(report: ScanReport, options: ScaffoldOptions): Scaff
       force,
       dryRun
     )
+  );
+
+  // Placeholder 32x32 PNG + ICO icons so tauri-build succeeds out of the box on Windows/macOS/Linux
+  const iconPng = buildPlaceholderPng(32);
+  const iconIco = buildPlaceholderIco(iconPng, 32);
+  files.push(
+    writeManagedFile(rootDir, "src-tauri/icons/icon.png", iconPng, force, dryRun)
+  );
+  files.push(
+    writeManagedFile(rootDir, "src-tauri/icons/icon.ico", iconIco, force, dryRun)
   );
 
   // Generate frontend compatibility bridge shim
