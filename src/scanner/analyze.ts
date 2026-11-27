@@ -231,7 +231,7 @@ export function analyzeProject(targetDir: string): ScanReport {
   }
 
   const unmatchedCount = ipc.channels.filter(
-    (c) => c.mainHandlers.length > 0 && c.rendererCalls.length === 0
+    (c) => !c.matched && c.mainHandlers.length > 0
   ).length;
   if (unmatchedCount > 0) {
     risks.push({
@@ -240,7 +240,7 @@ export function analyzeProject(targetDir: string): ScanReport {
       penalty: 3,
       message: `${unmatchedCount} ipcMain handler(s) had no literal ipcRenderer call detected (possible wrapper or dead code).`,
       locations: ipc.channels
-        .filter((c) => c.mainHandlers.length > 0 && c.rendererCalls.length === 0)
+        .filter((c) => !c.matched && c.mainHandlers.length > 0)
         .flatMap((c) => c.mainHandlers),
     });
   }

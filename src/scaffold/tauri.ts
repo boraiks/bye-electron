@@ -1,0 +1,415 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, relative, resolve } from "node:path";
+import type { ScanReport } from "../scanner/types.js";
+import type { GeneratedFile, ScaffoldOptions, ScaffoldResult } from "./types.js";
+import { generateFrontendShim } from "./bridge.js";
+
+const PLUGIN_INIT_MAP: Record<string, { crateIdent: string; initExpr: string }> = {
+  "tauri-plugin-clipboard-manager": {
+    crateIdent: "tauri_plugin_clipboard_manager",
+    initExpr: "tauri_plugin_clipboard_manager::init()",
+  },
+  "tauri-plugin-dialog": {
+    crateIdent: "tauri_plugin_dialog",
+    initExpr: "tauri_plugin_dialog::init()",
+  },
+  "tauri-plugin-fs": {
+    crateIdent: "tauri_plugin_fs",
+    initExpr: "tauri_plugin_fs::init()",
+  },
+  "tauri-plugin-global-shortcut": {
+    crateIdent: "tauri_plugin_global_shortcut",
+    initExpr: "tauri_plugin_global_shortcut::Builder::new().build()",
+  },
+  "tauri-plugin-http": {
+    crateIdent: "tauri_plugin_http",
+    initExpr: "tauri_plugin_http::init()",
+  },
+  "tauri-plugin-log": {
+    crateIdent: "tauri_plugin_log",
+    initExpr: "tauri_plugin_log::Builder::default().build()",
+  },
+  "tauri-plugin-notification": {
+    crateIdent: "tauri_plugin_notification",
+    initExpr: "tauri_plugin_notification::init()",
+  },
+  "tauri-plugin-opener": {
+    crateIdent: "tauri_plugin_opener",
+    initExpr: "tauri_plugin_opener::init()",
+  },
+  "tauri-plugin-os": {
+    crateIdent: "tauri_plugin_os",
+    initExpr: "tauri_plugin_os::init()",
+  },
+  "tauri-plugin-shell": {
+    crateIdent: "tauri_plugin_shell",
+    initExpr: "tauri_plugin_shell::init()",
+  },
+  "tauri-plugin-sql": {
+    crateIdent: "tauri_plugin_sql",
+    initExpr: "tauri_plugin_sql::Builder::default().build()",
+  },
+  "tauri-plugin-store": {
+    crateIdent: "tauri_plugin_store",
+    initExpr: "tauri_plugin_store::Builder::default().build()",
+  },
+  "tauri-plugin-updater": {
+    crateIdent: "tauri_plugin_updater",
+    initExpr: "tauri_plugin_updater::Builder::new().build()",
+  },
+  "tauri-plugin-window-state": {
+    crateIdent: "tauri_plugin_window_state",
+    initExpr: "tauri_plugin_window_state::Builder::default().build()",
+  },
+};
+
+export function toCrateName(raw: string | null): string {
+  const cleaned = (raw ?? "tauri_app")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (!cleaned) return "tauri_app";
+  return /^[0-9]/.test(cleaned) ? `app_${cleaned}` : cleaned;
+}
+
+export function toIdentifier(raw: string | null): string {
+  const slug = (raw ?? "app")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `com.byeelectron.${slug || "app"}`;
+}
+
+function guessFrontendDist(targetDir: string, explicit?: string): string {
+  if (explicit) return explicit;
+  const candidates = [
+    "dist",
+    "build",
+    "out/renderer",
+    "src/renderer",
+    "drawio/src/main/webapp",
+    "public",
+  ];
+  for (const rel of candidates) {
+    if (existsSync(resolve(targetDir, rel, "index.html"))) {
+      return `../${rel}`;
+    }
+  }
+  return "../dist";
+}
+
+function buildCargoToml(
+  crateName: string,
+  version: string,
+  plugins: string[],
+  hasTray: boolean
+): string {
+  const tauriFeatures = hasTray ? `["tray-icon"]` : `[]`;
+  const pluginDeps = plugins
+    .filter((p) => Object.prototype.hasOwnProperty.call(PLUGIN_INIT_MAP, p))
+    .map((p) => `${p} = "2"`)
+    .join("\n");
+
+  return `[package]
+name = "${crateName}"
+version = "${version}"
+description = "Migrated from Electron to Tauri v2 by bye-electron"
+edition = "2021"
+
+[lib]
+name = "${crateName}_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ${tauriFeatures} }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+${pluginDeps ? pluginDeps + "\n" : ""}`;
+}
+
+function buildTauriConf(
+  appName: string,
+  version: string,
+  identifier: string,
+  frontendDist: string,
+  devUrl?: string
+): string {
+  const build: Record<string, unknown> = { frontendDist };
+  if (devUrl) {
+    build.devUrl = devUrl;
+  }
+
+  const conf = {
+    $schema: "https://schema.tauri.app/config/2",
+    productName: appName,
+    version,
+    identifier,
+    build,
+    app: {
+      withGlobalTauri: true,
+      windows: [
+        {
+          label: "main",
+          title: appName,
+          width: 1024,
+          height: 700,
+          resizable: true,
+        },
+      ],
+      security: {
+        csp: null,
+      },
+    },
+    bundle: {
+      active: true,
+      targets: "all",
+    },
+  };
+  return JSON.stringify(conf, null, 2) + "\n";
+}
+
+function buildCapabilitiesJson(capabilities: string[]): string {
+  const cap = {
+    $schema: "../gen/schemas/desktop-schema.json",
+    identifier: "default",
+    description: "Default capabilities generated by bye-electron",
+    windows: ["main"],
+    permissions: capabilities,
+  };
+  return JSON.stringify(cap, null, 2) + "\n";
+}
+
+function buildCommandsRs(report: ScanReport): string {
+  const lines: string[] = [
+    "// Auto-generated by bye-electron scaffold.",
+    "// Port each Electron IPC handler below piece by piece and verify with `bye-electron verify`.",
+    "",
+    "use serde_json::{json, Value};",
+    "",
+    "#[tauri::command]",
+    "pub fn bye_electron_health() -> Value {",
+    `    json!({ "ok": true, "runtime": "tauri-v2", "app": "${report.project.appName ?? "app"}" })`,
+    "}",
+    "",
+  ];
+
+  const seen = new Set<string>(["bye_electron_health"]);
+  for (const ch of report.ipcChannels) {
+    if (seen.has(ch.rustCommand)) continue;
+    seen.add(ch.rustCommand);
+    const origin = ch.mainHandlers[0]
+      ? `${ch.mainHandlers[0].file}:${ch.mainHandlers[0].line}`
+      : "renderer-only";
+    lines.push(`// TODO(bye-electron): port Electron channel "${ch.channel}" (${ch.kind}) from ${origin}`);
+    lines.push("#[tauri::command]");
+    lines.push(`pub async fn ${ch.rustCommand}(payload: Option<Value>) -> Result<Value, String> {`);
+    lines.push(`    let _ = payload;`);
+    lines.push(
+      `    Err("UNIMPLEMENTED: port Electron IPC channel '${ch.channel}' from ${origin}".to_string())`
+    );
+    lines.push("}");
+    lines.push("");
+  }
+
+  return lines.join("\n");
+}
+
+function buildLibRs(report: ScanReport, plugins: string[]): string {
+  const pluginCalls = plugins
+    .filter((p) => Object.prototype.hasOwnProperty.call(PLUGIN_INIT_MAP, p))
+    .map((p) => `        .plugin(${PLUGIN_INIT_MAP[p].initExpr})`)
+    .join("\n");
+
+  const uniqueCmds: string[] = ["commands::bye_electron_health"];
+  const seen = new Set<string>(["bye_electron_health"]);
+  for (const ch of report.ipcChannels) {
+    if (seen.has(ch.rustCommand)) continue;
+    seen.add(ch.rustCommand);
+    uniqueCmds.push(`commands::${ch.rustCommand}`);
+  }
+
+  return `mod commands;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+${pluginCalls ? pluginCalls + "\n" : ""}        .invoke_handler(tauri::generate_handler![
+${uniqueCmds.map((c) => `            ${c},`).join("\n")}
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
+`;
+}
+
+function buildMainRs(crateName: string): string {
+  return `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+fn main() {
+    ${crateName}_lib::run()
+}
+`;
+}
+
+function writeManagedFile(
+  rootDir: string,
+  relPath: string,
+  content: string,
+  force: boolean,
+  dryRun: boolean
+): GeneratedFile {
+  const absPath = resolve(rootDir, relPath);
+  const exists = existsSync(absPath);
+  if (exists && !force) {
+    return { relPath, action: "skipped", reason: "already exists (use --force to overwrite)" };
+  }
+  if (!dryRun) {
+    mkdirSync(dirname(absPath), { recursive: true });
+    writeFileSync(absPath, content, "utf8");
+  }
+  return { relPath, action: exists ? "overwritten" : "created" };
+}
+
+export function runScaffold(report: ScanReport, options: ScaffoldOptions): ScaffoldResult {
+  const rootDir = resolve(options.targetDir);
+  const force = Boolean(options.force);
+  const dryRun = Boolean(options.dryRun);
+
+  const appName = report.project.appName ?? "tauri-app";
+  const version = report.project.appVersion ?? "0.1.0";
+  const crateName = toCrateName(appName);
+  const identifier = toIdentifier(appName);
+  const frontendDist = guessFrontendDist(rootDir, options.frontendDist);
+  const hasTray = report.apiMappings.some((m) => m.api === "electron.Tray");
+
+  const plugins = report.recommendedPlugins.filter((p) =>
+    Object.prototype.hasOwnProperty.call(PLUGIN_INIT_MAP, p)
+  );
+  const capabilities = report.recommendedCapabilities;
+
+  const files: GeneratedFile[] = [];
+
+  files.push(
+    writeManagedFile(
+      rootDir,
+      "src-tauri/rust-toolchain.toml",
+      `[toolchain]\nchannel = "stable"\n`,
+      force,
+      dryRun
+    )
+  );
+  files.push(
+    writeManagedFile(
+      rootDir,
+      "src-tauri/Cargo.toml",
+      buildCargoToml(crateName, version, plugins, hasTray),
+      force,
+      dryRun
+    )
+  );
+  files.push(
+    writeManagedFile(
+      rootDir,
+      "src-tauri/build.rs",
+      `fn main() {\n    tauri_build::build()\n}\n`,
+      force,
+      dryRun
+    )
+  );
+  files.push(
+    writeManagedFile(
+      rootDir,
+      "src-tauri/tauri.conf.json",
+      buildTauriConf(appName, version, identifier, frontendDist, options.devUrl),
+      force,
+      dryRun
+    )
+  );
+  files.push(
+    writeManagedFile(
+      rootDir,
+      "src-tauri/capabilities/default.json",
+      buildCapabilitiesJson(capabilities),
+      force,
+      dryRun
+    )
+  );
+  files.push(
+    writeManagedFile(
+      rootDir,
+      "src-tauri/src/commands.rs",
+      buildCommandsRs(report),
+      force,
+      dryRun
+    )
+  );
+  files.push(
+    writeManagedFile(
+      rootDir,
+      "src-tauri/src/lib.rs",
+      buildLibRs(report, plugins),
+      force,
+      dryRun
+    )
+  );
+  files.push(
+    writeManagedFile(
+      rootDir,
+      "src-tauri/src/main.rs",
+      buildMainRs(crateName),
+      force,
+      dryRun
+    )
+  );
+
+  // Generate frontend compatibility bridge shim
+  const shimSource = generateFrontendShim(report);
+  files.push(
+    writeManagedFile(
+      rootDir,
+      ".bye-electron/bridge/electron-shim.js",
+      shimSource,
+      force,
+      dryRun
+    )
+  );
+
+  // Save scan plan alongside scaffold
+  files.push(
+    writeManagedFile(
+      rootDir,
+      ".bye-electron/plan.json",
+      JSON.stringify(report, null, 2) + "\n",
+      true,
+      dryRun
+    )
+  );
+
+  const ipcCommands = [
+    "bye_electron_health",
+    ...new Set(report.ipcChannels.map((c) => c.rustCommand)),
+  ];
+  const bridgeNamespaces = [
+    ...new Set(report.bridgeBindings.map((b) => b.namespace)),
+  ];
+
+  // Normalize relPaths for cross-platform output
+  for (const f of files) {
+    f.relPath = relative(rootDir, resolve(rootDir, f.relPath)).split("\\").join("/");
+  }
+
+  return {
+    targetDir: rootDir,
+    appName,
+    crateName,
+    identifier,
+    plugins,
+    capabilities,
+    ipcCommands,
+    bridgeNamespaces,
+    files,
+  };
+}

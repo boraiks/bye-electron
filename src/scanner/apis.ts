@@ -242,6 +242,14 @@ const PACKAGE_RULES: PackageRule[] = [
     note: "Direct replacement via tauri-plugin-window-state.",
   },
   {
+    pkg: "electron-context-menu",
+    tauriTarget: "tauri::menu::MenuBuilder (context menu)",
+    tauriPlugin: null,
+    capabilities: ["core:menu:default"],
+    difficulty: "easy",
+    note: "Replace with Tauri v2 native context menu or standard WebView menu.",
+  },
+  {
     pkg: "@electron/remote",
     tauriTarget: "Explicit #[tauri::command] IPC",
     tauriPlugin: null,

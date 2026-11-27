@@ -29,6 +29,19 @@ export function renderScanReport(report: ScanReport, planPath: string | null): s
   }
 
   lines.push("");
+  if (report.bridgeBindings.length > 0) {
+    lines.push(`Preload Bridge Bindings (${report.bridgeBindings.length})`);
+    for (const b of report.bridgeBindings) {
+      const target = b.channel
+        ? `-> "${b.channel}" (${b.kind})`
+        : b.dynamicChannel
+          ? `-> <dynamic channel> (${b.kind} dispatcher)`
+          : `(${b.kind})`;
+      lines.push(`  - window.${pad(`${b.namespace}.${b.method}`, 28)} ${target}`);
+    }
+    lines.push("");
+  }
+
   lines.push(`IPC Channels (${report.ipcChannels.length})`);
   if (report.ipcChannels.length === 0) {
     lines.push("  (none detected)");

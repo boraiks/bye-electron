@@ -13,7 +13,6 @@ export function toRustCommandName(channel: string): string {
 }
 
 function stripLineAndBlockComments(source: string): string {
-  // Preserve newlines so line numbers stay accurate.
   return source.replace(
     /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
     (match) => match.replace(/[^\n]/g, " ")
@@ -54,10 +53,70 @@ function extractBalancedBlock(source: string, openBraceIdx: number): string | nu
   return null;
 }
 
+interface ParsedObjectProp {
+  name: string;
+  body: string;
+  offset: number;
+}
+
+function splitTopLevelObjectProps(blockWithBraces: string): ParsedObjectProp[] {
+  const inner = blockWithBraces.slice(1, -1);
+  const props: ParsedObjectProp[] = [];
+  let braceDepth = 0;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let quote: string | null = null;
+  let escaped = false;
+  let start = 0;
+
+  function flush(end: number): void {
+    const raw = inner.slice(start, end);
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const leadingWs = raw.indexOf(trimmed);
+    const propMatch = trimmed.match(
+      /^([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::([\s\S]*)|(\([\s\S]*))$/
+    );
+    if (!propMatch) return;
+    props.push({
+      name: propMatch[1],
+      body: (propMatch[2] ?? propMatch[3] ?? "").trim(),
+      offset: 1 + start + leadingWs,
+    });
+  }
+
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "{") braceDepth++;
+    else if (ch === "}") braceDepth--;
+    else if (ch === "(") parenDepth++;
+    else if (ch === ")") parenDepth--;
+    else if (ch === "[") bracketDepth++;
+    else if (ch === "]") bracketDepth--;
+    else if (ch === "," && braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+      flush(i);
+      start = i + 1;
+    }
+  }
+  flush(inner.length);
+  return props;
+}
+
 export interface IpcExtractionResult {
   channels: IpcChannel[];
   bridgeBindings: BridgeBinding[];
   dynamicWarnings: SourceLocation[];
+  hasDynamicBridgeDispatcher: boolean;
 }
 
 export function extractIpcAndBridge(files: ScannedFile[]): IpcExtractionResult {
@@ -155,26 +214,19 @@ export function extractIpcAndBridge(files: ScannedFile[]): IpcExtractionResult {
       const block = extractBalancedBlock(code, openBraceIdx);
       if (!block) continue;
 
-      const inner = block.slice(1, -1);
-      // Match property: (...) => ... or property(...) { ... }
-      const propRe =
-        /(?:^|[,;\n])\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>|:\s*(?:async\s*)?function|\([^)]*\)\s*\{)([^,\n}]+(?:\n\s*[^,\n}]+){0,6})/g;
-
-      for (const pm of inner.matchAll(propRe)) {
-        const methodName = pm[1];
-        const bodySnippet = pm[2] ?? "";
-        const ipcCall = bodySnippet.match(
-          /\bipcRenderer\.(invoke|sendSync|send|once|on)\s*\(\s*(['"`])([^'"`$\\]+)\2/
-        );
-        const propOffset = openBraceIdx + 1 + (pm.index ?? 0);
+      const props = splitTopLevelObjectProps(block);
+      for (const prop of props) {
         const location: SourceLocation = {
           file: file.relPath,
-          line: lineNumberAt(code, propOffset),
+          line: lineNumberAt(code, openBraceIdx + prop.offset),
         };
 
-        if (ipcCall) {
-          const rawKind = ipcCall[1];
-          const chName = ipcCall[3];
+        const literalCall = prop.body.match(
+          /\bipcRenderer\.(invoke|sendSync|send|once|on)\s*\(\s*(['"`])([^'"`$\\]+)\2/
+        );
+        if (literalCall) {
+          const rawKind = literalCall[1];
+          const chName = literalCall[3];
           const bKind: BridgeBinding["kind"] =
             rawKind === "invoke"
               ? "invoke"
@@ -185,37 +237,69 @@ export function extractIpcAndBridge(files: ScannedFile[]): IpcExtractionResult {
                   : "on";
           bridgeBindings.push({
             namespace,
-            method: methodName,
+            method: prop.name,
             channel: chName,
             kind: bKind,
+            dynamicChannel: false,
             location,
           });
           const ch = channelMap.get(chName);
           if (ch) {
-            const fullName = `${namespace}.${methodName}`;
+            const fullName = `${namespace}.${prop.name}`;
             if (!ch.bridgeMethods.includes(fullName)) {
               ch.bridgeMethods.push(fullName);
             }
           }
-        } else {
+          continue;
+        }
+
+        const dynamicCall = prop.body.match(
+          /\bipcRenderer\.(invoke|sendSync|send|once|on)\s*\(\s*([^,)\s]+)/
+        );
+        if (dynamicCall) {
+          const rawKind = dynamicCall[1];
+          const bKind: BridgeBinding["kind"] =
+            rawKind === "invoke"
+              ? "invoke"
+              : rawKind === "sendSync"
+                ? "sendSync"
+                : rawKind === "send"
+                  ? "send"
+                  : "on";
           bridgeBindings.push({
             namespace,
-            method: methodName,
+            method: prop.name,
             channel: null,
-            kind: "unknown",
+            kind: bKind,
+            dynamicChannel: true,
             location,
           });
+          continue;
         }
+
+        const isFn = /=>|\bfunction\b|^\(/.test(prop.body);
+        bridgeBindings.push({
+          namespace,
+          method: prop.name,
+          channel: null,
+          kind: isFn ? "unknown" : "value",
+          dynamicChannel: false,
+          location,
+        });
       }
     }
   }
 
+  const hasDynamicBridgeDispatcher = bridgeBindings.some((b) => b.dynamicChannel);
+
   const channels = [...channelMap.values()]
     .map((ch) => ({
       ...ch,
-      matched: ch.mainHandlers.length > 0 && ch.rendererCalls.length > 0,
+      matched:
+        (ch.mainHandlers.length > 0 && ch.rendererCalls.length > 0) ||
+        (ch.mainHandlers.length > 0 && hasDynamicBridgeDispatcher),
     }))
     .sort((a, b) => a.channel.localeCompare(b.channel));
 
-  return { channels, bridgeBindings, dynamicWarnings };
+  return { channels, bridgeBindings, dynamicWarnings, hasDynamicBridgeDispatcher };
 }
