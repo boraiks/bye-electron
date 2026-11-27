@@ -1,12 +1,19 @@
 #!/usr/bin/env node
 import {
   VERSION,
+  benchProject,
   recordProject,
+  renderBenchReport,
   renderRecordResult,
   renderScaffoldResult,
   renderScanReport,
+  renderSetupResult,
+  renderVerifyReport,
   runScan,
   scaffoldProject,
+  setupAgents,
+  startMcpServer,
+  verifyProject,
   writeScanPlan,
 } from "./index.js";
 
@@ -17,13 +24,13 @@ Usage:
   bye-electron <command> [target] [options]
 
 Commands:
-  setup               Install SKILL.md and MCP server config for coding agents
+  setup [path]        Install SKILL.md and .mcp.json for Claude Code / Codex / Cursor
   scan [path]         Analyze Electron IPC channels, APIs, and Tauri v2 readiness
   record [path]       Record Electron IPC traffic and RAM/size/startup baseline
   scaffold [path]     Generate src-tauri/ v2 scaffold, capabilities, and bridge
-  verify [path]       Replay recorded IPC calls against Tauri and check parity
+  verify [path]       Audit Rust port completeness and replay recorded IPC parity
   bench [path]        Compare Electron vs Tauri RAM, bundle size, and cold launch
-  mcp                 Start stdio MCP server for Claude Code / Codex / Cursor
+  mcp                 Start stdio MCP server for coding agents
 
 Options:
   -h, --help                Show help
@@ -31,11 +38,40 @@ Options:
   --json                    Output JSON report
   -w, --write               Save .bye-electron/plan.json during scan
   --force                   Overwrite existing files during scaffold
-  --dry-run                 Preview scaffold without writing files
+  --dry-run                 Preview scaffold or setup without writing files
+  --global                  Install agent skills into home directory during setup
   --frontend-dist <dir>     Override Tauri frontendDist path
   --dev-url <url>           Set Tauri devUrl (e.g. http://localhost:5173)
   --cmd <command>           Launch command to execute under IPC recorder
+  --candidate <file>        Path to Tauri replay results JSON/JSONL for verify
+  --runner <command>        Command that runs Tauri replay before verify
+  --ignore-keys <a,b>       Comma-separated JSON keys to ignore during verify
+  --cargo-check             Run cargo check on src-tauri/Cargo.toml during verify
+  --strict                  Exit with code 2 unless verify verdict is VERIFIED
+  --card <file.svg>         Export shareable SVG benchmark card during bench
+  --electron-ram <MB>       Override Electron idle RAM in MB for bench
+  --electron-size <MB>      Override Electron app size in MB for bench
+  --electron-launch <ms>    Override Electron cold launch in ms for bench
+  --tauri-ram <MB>          Override Tauri idle RAM in MB for bench
+  --tauri-size <MB>         Override Tauri app size in MB for bench
+  --tauri-launch <ms>       Override Tauri cold launch in ms for bench
 `;
+
+const VALUE_FLAGS = new Set([
+  "--frontend-dist",
+  "--dev-url",
+  "--cmd",
+  "--candidate",
+  "--runner",
+  "--ignore-keys",
+  "--card",
+  "--electron-ram",
+  "--electron-size",
+  "--electron-launch",
+  "--tauri-ram",
+  "--tauri-size",
+  "--tauri-launch",
+]);
 
 function getFlagValue(args: string[], flag: string): string | undefined {
   const idx = args.indexOf(flag);
@@ -45,11 +81,17 @@ function getFlagValue(args: string[], flag: string): string | undefined {
   return undefined;
 }
 
+function getNumberFlag(args: string[], flag: string): number | undefined {
+  const raw = getFlagValue(args, flag);
+  if (raw === undefined) return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function getPositionalTarget(args: string[]): string {
-  const valueFlags = new Set(["--frontend-dist", "--dev-url", "--cmd"]);
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
-    if (valueFlags.has(token)) {
+    if (VALUE_FLAGS.has(token)) {
       i++;
       continue;
     }
@@ -74,9 +116,28 @@ function main(argv: string[]): number {
     return 0;
   }
 
+  if (cmd === "mcp") {
+    startMcpServer();
+    return 0;
+  }
+
   const rest = args.slice(1);
   const target = getPositionalTarget(rest);
   const asJson = rest.includes("--json");
+
+  if (cmd === "setup") {
+    const result = setupAgents({
+      targetDir: target,
+      global: rest.includes("--global"),
+      dryRun: rest.includes("--dry-run"),
+    });
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    } else {
+      process.stdout.write(renderSetupResult(result));
+    }
+    return 0;
+  }
 
   if (cmd === "scan") {
     const shouldWrite = rest.includes("--write") || rest.includes("-w");
@@ -127,9 +188,45 @@ function main(argv: string[]): number {
     return result.exitCode && result.exitCode !== 0 ? result.exitCode : 0;
   }
 
-  const planned = new Set(["setup", "verify", "bench", "mcp"]);
-  if (planned.has(cmd)) {
-    process.stdout.write(`bye-electron ${cmd}: not implemented yet (coming in Phase 3).\n`);
+  if (cmd === "verify") {
+    const ignoreRaw = getFlagValue(rest, "--ignore-keys");
+    const strict = rest.includes("--strict");
+    const report = verifyProject({
+      targetDir: target,
+      candidateFile: getFlagValue(rest, "--candidate"),
+      runnerCommand: getFlagValue(rest, "--runner"),
+      ignoreKeys: ignoreRaw
+        ? ignoreRaw.split(",").map((s) => s.trim()).filter(Boolean)
+        : undefined,
+      cargoCheck: rest.includes("--cargo-check"),
+      strict,
+    });
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    } else {
+      process.stdout.write(renderVerifyReport(report));
+    }
+    if (report.verdict === "FAILED") return 2;
+    if (strict && report.verdict !== "VERIFIED") return 2;
+    return 0;
+  }
+
+  if (cmd === "bench") {
+    const report = benchProject({
+      targetDir: target,
+      cardPath: getFlagValue(rest, "--card"),
+      electronRamMb: getNumberFlag(rest, "--electron-ram"),
+      electronSizeMb: getNumberFlag(rest, "--electron-size"),
+      electronLaunchMs: getNumberFlag(rest, "--electron-launch"),
+      tauriRamMb: getNumberFlag(rest, "--tauri-ram"),
+      tauriSizeMb: getNumberFlag(rest, "--tauri-size"),
+      tauriLaunchMs: getNumberFlag(rest, "--tauri-launch"),
+    });
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    } else {
+      process.stdout.write(renderBenchReport(report));
+    }
     return 0;
   }
 
