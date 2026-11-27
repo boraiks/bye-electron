@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import vm from "node:vm";
@@ -83,6 +83,115 @@ test("scaffold --dry-run does not write files", () => {
     const res = scaffoldProject({ targetDir: dir, dryRun: true });
     assert.ok(res.files.length >= 9);
     assert.equal(existsSync(join(dir, "src-tauri")), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("scaffold generates match-action Rust dispatcher, release profile, and callback+once shim", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bye-electron-drawio-style-"));
+  try {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "drawio-like",
+        version: "1.0.0",
+        main: "main.js",
+        devDependencies: { electron: "^33.0.0" },
+      })
+    );
+    writeFileSync(
+      join(dir, "main.js"),
+      `
+const { ipcMain } = require("electron");
+ipcMain.on("rendererReq", (e, args) => {
+  switch (args.action) {
+    case "openFile": return "opened";
+    case "saveFile": return "saved";
+  }
+});
+`
+    );
+    writeFileSync(
+      join(dir, "preload.js"),
+      `
+const { contextBridge, ipcRenderer } = require("electron");
+contextBridge.exposeInMainWorld("electron", {
+  request: (msg, cb, err) => ipcRenderer.send("rendererReq", msg),
+  listenOnce: (action, cb) => ipcRenderer.once(action, (_e, a) => cb(a)),
+});
+contextBridge.exposeInMainWorld("process", {
+  type: process.type,
+  versions: process.versions,
+});
+`
+    );
+
+    scaffoldProject({ targetDir: dir });
+
+    const cargo = readFileSync(join(dir, "src-tauri/Cargo.toml"), "utf8");
+    assert.match(cargo, /\[profile\.release\]/);
+    assert.match(cargo, /lto = true/);
+    assert.match(cargo, /strip = true/);
+
+    const commandsRs = readFileSync(join(dir, "src-tauri/src/commands.rs"), "utf8");
+    assert.match(commandsRs, /match action \{/);
+    assert.match(commandsRs, /"openFile" =>/);
+    assert.match(commandsRs, /"saveFile" =>/);
+
+    const shimCode = readFileSync(join(dir, ".bye-electron/bridge/electron-shim.js"), "utf8");
+    let onceRegistered = null;
+    const calls = [];
+    const sandbox = {
+      window: {
+        __TAURI__: {
+          core: {
+            invoke: async (cmd, args) => {
+              calls.push({ cmd, args });
+              if (args.payload?.action === "failMe") throw new Error("boom");
+              return { ok: true, action: args.payload?.action };
+            },
+          },
+          event: {
+            once: async (ch, fn) => {
+              onceRegistered = ch;
+              fn({ payload: "ready-payload" });
+              return () => {};
+            },
+          },
+        },
+      },
+    };
+    vm.runInNewContext(shimCode, sandbox);
+
+    assert.equal(sandbox.window.process.type, "renderer");
+    assert.equal(typeof sandbox.window.process.versions, "object");
+
+    // Test callback-style success
+    let cbResult = null;
+    await sandbox.window.electron.request(
+      { action: "openFile", path: "a.drawio" },
+      (res) => { cbResult = res; },
+      () => {}
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(cbResult)), { ok: true, action: "openFile" });
+    assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), {
+      cmd: "renderer_req",
+      args: { payload: { action: "openFile", path: "a.drawio" } },
+    });
+
+    // Test callback-style error path
+    let errMsg = null;
+    await sandbox.window.electron
+      .request({ action: "failMe" }, () => {}, (msg) => { errMsg = msg; })
+      .catch(() => {});
+    assert.equal(errMsg, "boom");
+
+    // Test listenOnce uses event.once
+    let oncePayload = null;
+    await sandbox.window.electron.listenOnce("app-ready", (p) => { oncePayload = p; });
+    assert.equal(onceRegistered, "app-ready");
+    assert.equal(oncePayload, "ready-payload");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -280,7 +280,9 @@ export function extractIpcAndBridge(files: ScannedFile[]): IpcExtractionResult {
                   ? "sendSync"
                   : rawKind === "send"
                     ? "send"
-                    : "on";
+                    : rawKind === "once"
+                      ? "once"
+                      : "on";
             bridgeBindings.push({
               namespace,
               method: prop.name,
@@ -311,7 +313,9 @@ export function extractIpcAndBridge(files: ScannedFile[]): IpcExtractionResult {
                   ? "sendSync"
                   : rawKind === "send"
                     ? "send"
-                    : "on";
+                    : rawKind === "once"
+                      ? "once"
+                      : "on";
             bridgeBindings.push({
               namespace,
               method: prop.name,

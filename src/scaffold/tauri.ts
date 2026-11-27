@@ -145,7 +145,14 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ${tauriFeatures} }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-${pluginDeps ? pluginDeps + "\n" : ""}`;
+${pluginDeps ? pluginDeps + "\n" : ""}
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+`;
 }
 
 function buildTauriConf(
@@ -224,14 +231,33 @@ function buildCommandsRs(report: ScanReport): string {
     lines.push(`// TODO(bye-electron): port Electron channel "${ch.channel}" (${ch.kind}) from ${origin}`);
     if (ch.subActions.length > 0) {
       lines.push(`// Multiplexed sub-actions (${ch.subActions.length}): ${ch.subActions.join(", ")}`);
+      lines.push("#[tauri::command]");
+      lines.push(`pub async fn ${ch.rustCommand}(payload: Option<Value>) -> Result<Value, String> {`);
+      lines.push("    let action = payload");
+      lines.push("        .as_ref()");
+      lines.push(`        .and_then(|v| v.get("action").or_else(|| v.get("type")).or_else(|| v.get("cmd")))`);
+      lines.push("        .and_then(|v| v.as_str())");
+      lines.push(`        .unwrap_or("");`);
+      lines.push("    match action {");
+      for (const act of ch.subActions) {
+        lines.push(
+          `        ${JSON.stringify(act)} => Err("UNIMPLEMENTED: ${ch.channel}.${act}".to_string()),`
+        );
+      }
+      lines.push(
+        `        other => Err(format!("UNIMPLEMENTED: ${ch.channel} action '{}'", other)),`
+      );
+      lines.push("    }");
+      lines.push("}");
+    } else {
+      lines.push("#[tauri::command]");
+      lines.push(`pub async fn ${ch.rustCommand}(payload: Option<Value>) -> Result<Value, String> {`);
+      lines.push(`    let _ = payload;`);
+      lines.push(
+        `    Err("UNIMPLEMENTED: port Electron IPC channel '${ch.channel}' from ${origin}".to_string())`
+      );
+      lines.push("}");
     }
-    lines.push("#[tauri::command]");
-    lines.push(`pub async fn ${ch.rustCommand}(payload: Option<Value>) -> Result<Value, String> {`);
-    lines.push(`    let _ = payload;`);
-    lines.push(
-      `    Err("UNIMPLEMENTED: port Electron IPC channel '${ch.channel}' from ${origin}".to_string())`
-    );
-    lines.push("}");
     lines.push("");
   }
 

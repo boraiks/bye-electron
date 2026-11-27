@@ -20,7 +20,7 @@ export interface BridgeBinding {
   namespace: string;
   method: string;
   channel: string | null;
-  kind: "invoke" | "send" | "sendSync" | "on" | "value" | "unknown";
+  kind: "invoke" | "send" | "sendSync" | "on" | "once" | "value" | "unknown";
   dynamicChannel: boolean;
   location: SourceLocation;
 }

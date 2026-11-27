@@ -1,27 +1,43 @@
 import { toRustCommandName } from "../scanner/ipc.js";
 import type { BridgeBinding, ScanReport } from "../scanner/types.js";
 
+function renderValueLiteral(b: BridgeBinding): string {
+  if (b.namespace === "process" && b.method === "type") {
+    return `"renderer"`;
+  }
+  if (b.namespace === "process" && b.method === "versions") {
+    return `{ tauri: "2", chrome: "", node: "" }`;
+  }
+  return `"tauri-v2"`;
+}
+
 function renderBindingEntry(b: BridgeBinding): string {
   if (b.channel) {
     const rustCmd = toRustCommandName(b.channel);
-    if (b.kind === "on") {
-      return `    ${b.method}: (callback) => listenEvent(${JSON.stringify(b.channel)}, callback),`;
+    if (b.kind === "once") {
+      return `      ${b.method}: (callback) => listenOnceEvent(${JSON.stringify(b.channel)}, callback),`;
     }
-    return `    ${b.method}: (...args) => invokeChannel(${JSON.stringify(rustCmd)}, args),`;
+    if (b.kind === "on") {
+      return `      ${b.method}: (callback) => listenEvent(${JSON.stringify(b.channel)}, callback),`;
+    }
+    return `      ${b.method}: (...args) => invokeChannel(${JSON.stringify(rustCmd)}, args),`;
   }
 
   if (b.dynamicChannel) {
-    if (b.kind === "on") {
-      return `    ${b.method}: (channel, callback) => listenEvent(channel, callback),`;
+    if (b.kind === "once") {
+      return `      ${b.method}: (channel, callback) => listenOnceEvent(channel, callback),`;
     }
-    return `    ${b.method}: (channel, ...args) => invokeChannel(toRustCommand(channel), args),`;
+    if (b.kind === "on") {
+      return `      ${b.method}: (channel, callback) => listenEvent(channel, callback),`;
+    }
+    return `      ${b.method}: (channel, ...args) => invokeChannel(toRustCommand(channel), args),`;
   }
 
   if (b.kind === "value") {
-    return `    ${b.method}: "tauri-v2",`;
+    return `      ${b.method}: ${renderValueLiteral(b)},`;
   }
 
-  return `    ${b.method}: () => { throw new Error("bye-electron shim: '${b.namespace}.${b.method}' requires custom porting."); },`;
+  return `      ${b.method}: () => { throw new Error("bye-electron shim: '${b.namespace}.${b.method}' requires custom porting."); },`;
 }
 
 export function generateFrontendShim(report: ScanReport): string {
@@ -66,9 +82,25 @@ export function generateFrontendShim(report: ScanReport): string {
     return /^[0-9]/.test(cleaned) ? "cmd_" + cleaned : cleaned || "ipc_command";
   }
 
-  function invokeChannel(rustCommand, args) {
+  // Supports both Promise-style calls (await api.foo(arg)) and callback-style calls (api.request(msg, onOk, onErr)).
+  function invokeChannel(rustCommand, rawArgs) {
+    const args = Array.from(rawArgs || []);
+    const callbacks = [];
+    while (args.length > 0 && typeof args[args.length - 1] === "function") {
+      callbacks.unshift(args.pop());
+    }
+    const onSuccess = callbacks[0];
+    const onError = callbacks[1];
     const payload = args.length === 0 ? null : args.length === 1 ? args[0] : args;
-    return invoke(rustCommand, { payload });
+
+    const promise = invoke(rustCommand, { payload });
+    if (onSuccess || onError) {
+      promise.then(
+        (res) => { if (onSuccess) onSuccess(res); },
+        (err) => { if (onError) onError(err && err.message ? err.message : String(err), err); }
+      );
+    }
+    return promise;
   }
 
   function listenEvent(channel, callback) {
@@ -78,10 +110,31 @@ export function generateFrontendShim(report: ScanReport): string {
     return eventApi.listen(channel, (evt) => callback(evt.payload));
   }
 
+  function listenOnceEvent(channel, callback) {
+    if (eventApi && typeof eventApi.once === "function") {
+      return eventApi.once(channel, (evt) => callback(evt.payload));
+    }
+    if (!eventApi || typeof eventApi.listen !== "function") {
+      return Promise.resolve(() => {});
+    }
+    let unlisten = null;
+    return eventApi
+      .listen(channel, (evt) => {
+        if (unlisten) unlisten();
+        callback(evt.payload);
+      })
+      .then((fn) => {
+        unlisten = fn;
+        return fn;
+      });
+  }
+
   window.__BYE_ELECTRON__ = {
     runtime: "tauri-v2",
     health: () => invoke("bye_electron_health"),
     invokeChannel,
+    listenEvent,
+    listenOnceEvent,
     toRustCommand,
   };
 
