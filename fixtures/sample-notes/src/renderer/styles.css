@@ -1,0 +1,28 @@
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  background: #111317;
+  color: #e6e8ec;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  height: 100vh;
+}
+.sidebar {
+  padding: 16px;
+  border-right: 1px solid #262a33;
+}
+.editor {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  gap: 10px;
+}
+textarea {
+  flex: 1;
+  background: #181c24;
+  color: #e6e8ec;
+  border: 1px solid #2b303b;
+  padding: 12px;
+}

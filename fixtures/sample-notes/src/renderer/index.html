@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sample Notes</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="layout">
+      <aside class="sidebar">
+        <h1>Sample Notes</h1>
+        <button id="new-btn">New Note</button>
+        <ul id="note-list"></ul>
+      </aside>
+      <section class="editor">
+        <div class="toolbar">
+          <input id="note-name" value="welcome.md" />
+          <button id="save-btn">Save</button>
+          <button id="copy-btn">Copy</button>
+          <button id="export-btn">Export</button>
+        </div>
+        <textarea id="note-body" placeholder="Write markdown..."></textarea>
+        <footer id="status">Ready</footer>
+      </section>
+    </main>
+    <script src="./app.js"></script>
+  </body>
+</html>

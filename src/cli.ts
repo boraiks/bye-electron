@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { VERSION, runScan } from "./index.js";
+import { VERSION, renderScanReport, runScan, writeScanPlan } from "./index.js";
 
 const HELP_TEXT = `bye-electron v${VERSION}
 Eject Electron. Migrate desktop apps to Tauri v2 with verified IPC and visual parity.
@@ -19,7 +19,8 @@ Commands:
 Options:
   -h, --help          Show help
   -v, --version       Show version
-  --json              Output JSON where supported
+  --json              Output JSON report
+  -w, --write         Save .bye-electron/plan.json during scan
 `;
 
 function main(argv: string[]): number {
@@ -37,26 +38,25 @@ function main(argv: string[]): number {
   }
 
   if (cmd === "scan") {
-    const target = args[1] && !args[1].startsWith("-") ? args[1] : ".";
-    const asJson = args.includes("--json");
+    const rest = args.slice(1);
+    const target = rest.find((a) => !a.startsWith("-")) ?? ".";
+    const asJson = rest.includes("--json");
+    const shouldWrite = rest.includes("--write") || rest.includes("-w");
+
     const report = runScan(target);
+    const planPath = shouldWrite ? writeScanPlan(report.project.targetDir, report) : null;
+
     if (asJson) {
       process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     } else {
-      process.stdout.write(
-        `bye-electron scan: ${report.targetDir}\n` +
-          `  package.json : ${report.hasPackageJson ? "found" : "missing"}\n` +
-          `  app          : ${report.appName ?? "unknown"}\n` +
-          `  electron     : ${report.electronVersion ?? "not detected"}\n` +
-          `  status       : ${report.status}\n`
-      );
+      process.stdout.write(renderScanReport(report, planPath));
     }
     return 0;
   }
 
   const planned = new Set(["setup", "record", "scaffold", "verify", "bench", "mcp"]);
   if (planned.has(cmd)) {
-    process.stdout.write(`bye-electron ${cmd}: not implemented yet (v0.1 skeleton).\n`);
+    process.stdout.write(`bye-electron ${cmd}: not implemented yet (coming in next phase).\n`);
     return 0;
   }
 

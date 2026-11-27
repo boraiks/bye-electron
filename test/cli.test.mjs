@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 const cliPath = resolve("dist/cli.js");
 
@@ -19,13 +21,47 @@ test("bye-electron --help prints commands", () => {
   assert.match(out, /bye-electron/);
   assert.match(out, /scan/);
   assert.match(out, /verify/);
+  assert.match(out, /--write/);
 });
 
-test("bye-electron scan --json returns structured output", () => {
+test("bye-electron scan reports non-Electron repo cleanly", () => {
   const out = execFileSync(process.execPath, [cliPath, "scan", ".", "--json"], {
     encoding: "utf8",
   });
   const parsed = JSON.parse(out);
-  assert.equal(parsed.hasPackageJson, true);
-  assert.equal(parsed.appName, "bye-electron");
+  assert.equal(parsed.project.hasPackageJson, true);
+  assert.equal(parsed.project.appName, "bye-electron");
+  assert.equal(parsed.isElectronProject, false);
+  assert.equal(parsed.readiness.grade, "F");
+});
+
+test("bye-electron scan --write writes .bye-electron/plan.json", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bye-electron-cli-"));
+  try {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "tiny-electron",
+        main: "main.js",
+        devDependencies: { electron: "^32.0.0" },
+      })
+    );
+    writeFileSync(
+      join(dir, "main.js"),
+      `const { ipcMain } = require("electron");\nipcMain.handle("ping", () => "pong");\n`
+    );
+
+    execFileSync(process.execPath, [cliPath, "scan", dir, "--write"], {
+      encoding: "utf8",
+    });
+
+    const planPath = join(dir, ".bye-electron", "plan.json");
+    assert.equal(existsSync(planPath), true);
+    const plan = JSON.parse(readFileSync(planPath, "utf8"));
+    assert.equal(plan.project.appName, "tiny-electron");
+    assert.equal(plan.ipcChannels.length, 1);
+    assert.equal(plan.ipcChannels[0].rustCommand, "ping");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
