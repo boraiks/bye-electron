@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.bye-electron/
+*.log
+.DS_Store
+Thumbs.db
+fixtures/*/node_modules/
+fixtures/*/dist/
+fixtures/*/out/
+fixtures/*/src-tauri/target/

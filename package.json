@@ -1,0 +1,51 @@
+{
+  "name": "bye-electron",
+  "version": "0.1.0",
+  "description": "Migrate Electron desktop apps to Tauri v2 piece by piece with recorded IPC and visual parity verification.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "bye-electron": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "electron",
+    "tauri",
+    "rust",
+    "migration",
+    "desktop",
+    "cli",
+    "mcp",
+    "claude-code",
+    "agent-skill"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/boraiks/bye-electron.git"
+  },
+  "bugs": {
+    "url": "https://github.com/boraiks/bye-electron/issues"
+  },
+  "homepage": "https://github.com/boraiks/bye-electron#readme",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prepublishOnly": "npm run test"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}
