@@ -41,6 +41,7 @@ export interface RecordOptions {
 export interface RecordResult {
   targetDir: string;
   hookPath: string;
+  esmHookPath: string;
   jsonlPath: string;
   bundlePath: string;
   mode: "prepared" | "executed";

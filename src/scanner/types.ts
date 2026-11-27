@@ -12,6 +12,7 @@ export interface IpcChannel {
   mainHandlers: SourceLocation[];
   rendererCalls: SourceLocation[];
   bridgeMethods: string[];
+  subActions: string[];
   matched: boolean;
 }
 

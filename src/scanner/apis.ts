@@ -4,6 +4,7 @@ import type { ApiMapping, Difficulty, SourceLocation } from "./types.js";
 interface ApiRule {
   api: string;
   category: "electron" | "node" | "package";
+  hint: string;
   pattern: RegExp;
   tauriTarget: string;
   tauriPlugin: string | null;
@@ -16,6 +17,7 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.dialog",
     category: "electron",
+    hint: "dialog.",
     pattern: /\bdialog\.(showOpenDialog|showSaveDialog|showMessageBox|showErrorBox)/g,
     tauriTarget: "tauri-plugin-dialog",
     tauriPlugin: "tauri-plugin-dialog",
@@ -26,6 +28,7 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.clipboard",
     category: "electron",
+    hint: "clipboard.",
     pattern: /\bclipboard\.(readText|writeText|readHTML|writeHTML|readImage|writeImage|clear)/g,
     tauriTarget: "tauri-plugin-clipboard-manager",
     tauriPlugin: "tauri-plugin-clipboard-manager",
@@ -36,6 +39,7 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.shell",
     category: "electron",
+    hint: "shell.",
     pattern: /\bshell\.(openExternal|openPath|showItemInFolder|trashItem)/g,
     tauriTarget: "tauri-plugin-opener",
     tauriPlugin: "tauri-plugin-opener",
@@ -46,6 +50,7 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.app.getPath",
     category: "electron",
+    hint: "getPath",
     pattern: /\bapp\.getPath\s*\(/g,
     tauriTarget: "tauri::Manager::path() (PathResolver)",
     tauriPlugin: null,
@@ -56,6 +61,7 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.Notification",
     category: "electron",
+    hint: "Notification",
     pattern: /\bnew\s+Notification\s*\(|\bNotification\.isSupported\b/g,
     tauriTarget: "tauri-plugin-notification",
     tauriPlugin: "tauri-plugin-notification",
@@ -66,6 +72,7 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.globalShortcut",
     category: "electron",
+    hint: "globalShortcut",
     pattern: /\bglobalShortcut\.(register|unregister|isRegistered)/g,
     tauriTarget: "tauri-plugin-global-shortcut",
     tauriPlugin: "tauri-plugin-global-shortcut",
@@ -76,6 +83,7 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.Tray",
     category: "electron",
+    hint: "Tray",
     pattern: /\bnew\s+Tray\s*\(/g,
     tauriTarget: "tauri::tray::TrayIconBuilder",
     tauriPlugin: null,
@@ -86,7 +94,8 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.Menu",
     category: "electron",
-    pattern: /\bMenu\.(buildFromTemplate|setApplicationMenu|getApplicationMenu)/g,
+    hint: "Menu",
+    pattern: /\b(?:Menu|menu)\.(buildFromTemplate|setApplicationMenu|getApplicationMenu)/g,
     tauriTarget: "tauri::menu::MenuBuilder",
     tauriPlugin: null,
     capabilities: ["core:menu:default"],
@@ -96,6 +105,7 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.autoUpdater",
     category: "electron",
+    hint: "autoUpdater",
     pattern: /\bautoUpdater\.(checkForUpdates|quitAndInstall|setFeedURL)/g,
     tauriTarget: "tauri-plugin-updater",
     tauriPlugin: "tauri-plugin-updater",
@@ -106,6 +116,7 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.nativeTheme",
     category: "electron",
+    hint: "nativeTheme",
     pattern: /\bnativeTheme\.(shouldUseDarkColors|themeSource|on)/g,
     tauriTarget: "window.theme() / prefers-color-scheme",
     tauriPlugin: null,
@@ -116,6 +127,7 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.screen",
     category: "electron",
+    hint: "screen.",
     pattern: /\bscreen\.(getPrimaryDisplay|getAllDisplays|getCursorScreenPoint)/g,
     tauriTarget: "window.current_monitor() / available_monitors()",
     tauriPlugin: null,
@@ -126,6 +138,7 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.safeStorage",
     category: "electron",
+    hint: "safeStorage",
     pattern: /\bsafeStorage\.(encryptString|decryptString|isEncryptionAvailable)/g,
     tauriTarget: "keyring crate (OS keychain)",
     tauriPlugin: null,
@@ -136,6 +149,7 @@ const ELECTRON_API_RULES: ApiRule[] = [
   {
     api: "electron.protocol",
     category: "electron",
+    hint: "protocol.",
     pattern: /\bprotocol\.(handle|registerFileProtocol|registerBufferProtocol|registerSchemesAsPrivileged)/g,
     tauriTarget: "tauri::Builder::register_uri_scheme_protocol",
     tauriPlugin: null,
@@ -143,22 +157,13 @@ const ELECTRON_API_RULES: ApiRule[] = [
     difficulty: "hard",
     note: "Custom protocol handlers require manual porting to Tauri URI scheme protocols.",
   },
-  {
-    api: "electron.session",
-    category: "electron",
-    pattern: /\bsession\.(defaultSession|fromPartition)|\.webRequest\.onBefore/g,
-    tauriTarget: "Custom Rust HTTP proxy / tauri-plugin-http",
-    tauriPlugin: "tauri-plugin-http",
-    capabilities: ["http:default"],
-    difficulty: "hard",
-    note: "Chromium session/webRequest interception has no 1:1 WebView API; route via Rust commands.",
-  },
 ];
 
 const NODE_BUILTIN_RULES: ApiRule[] = [
   {
     api: "node:fs",
     category: "node",
+    hint: "fs",
     pattern: /from\s+['"](?:node:)?fs(?:\/promises)?['"]|require\s*\(\s*['"](?:node:)?fs(?:\/promises)?['"]\s*\)/g,
     tauriTarget: "std::fs / tauri-plugin-fs",
     tauriPlugin: "tauri-plugin-fs",
@@ -169,6 +174,7 @@ const NODE_BUILTIN_RULES: ApiRule[] = [
   {
     api: "node:child_process",
     category: "node",
+    hint: "child_process",
     pattern: /from\s+['"](?:node:)?child_process['"]|require\s*\(\s*['"](?:node:)?child_process['"]\s*\)/g,
     tauriTarget: "std::process::Command / tauri-plugin-shell",
     tauriPlugin: "tauri-plugin-shell",
@@ -179,6 +185,7 @@ const NODE_BUILTIN_RULES: ApiRule[] = [
   {
     api: "node:os",
     category: "node",
+    hint: "os",
     pattern: /from\s+['"](?:node:)?os['"]|require\s*\(\s*['"](?:node:)?os['"]\s*\)/g,
     tauriTarget: "tauri-plugin-os / std::env::consts",
     tauriPlugin: "tauri-plugin-os",
@@ -189,6 +196,7 @@ const NODE_BUILTIN_RULES: ApiRule[] = [
   {
     api: "node:crypto",
     category: "node",
+    hint: "crypto",
     pattern: /from\s+['"](?:node:)?crypto['"]|require\s*\(\s*['"](?:node:)?crypto['"]\s*\)/g,
     tauriTarget: "Web Crypto API / Rust sha2 & rand crates",
     tauriPlugin: null,
@@ -319,6 +327,67 @@ const PACKAGE_RULES: PackageRule[] = [
   },
 ];
 
+function classifySessionUsage(files: ScannedFile[]): ApiMapping | null {
+  const cspOnlyLocs: SourceLocation[] = [];
+  const complexLocs: SourceLocation[] = [];
+  const sessionRe = /\bsession\.(defaultSession|fromPartition)|\.webRequest\.(onHeadersReceived|onBeforeRequest|onBeforeSendHeaders)/g;
+
+  for (const file of files) {
+    if (!file.content.includes("session.") && !file.content.includes("webRequest")) {
+      continue;
+    }
+    for (const match of file.content.matchAll(sessionRe)) {
+      const idx = match.index ?? 0;
+      const snippet = file.content.slice(idx, idx + 800);
+      const loc: SourceLocation = {
+        file: file.relPath,
+        line: lineNumberAt(file, idx),
+      };
+
+      const isCspHeader =
+        snippet.includes("onHeadersReceived") &&
+        /Content-Security-Policy/i.test(snippet);
+      const isFileSandbox =
+        snippet.includes("onBeforeRequest") &&
+        /file:\/\/\*/i.test(snippet);
+
+      if (isCspHeader || isFileSandbox) {
+        cspOnlyLocs.push(loc);
+      } else {
+        complexLocs.push(loc);
+      }
+    }
+  }
+
+  if (complexLocs.length > 0) {
+    return {
+      api: "electron.session",
+      category: "electron",
+      tauriTarget: "Custom Rust HTTP proxy / tauri-plugin-http",
+      tauriPlugin: "tauri-plugin-http",
+      capabilities: ["http:default"],
+      difficulty: "hard",
+      note: "Chromium session/webRequest interception has no 1:1 WebView API; route via Rust commands.",
+      locations: [...complexLocs, ...cspOnlyLocs],
+    };
+  }
+
+  if (cspOnlyLocs.length > 0) {
+    return {
+      api: "electron.session (CSP / file:// guard)",
+      category: "electron",
+      tauriTarget: "tauri.conf.json app.security.csp + built-in asset sandbox",
+      tauriPlugin: null,
+      capabilities: [],
+      difficulty: "easy",
+      note: "Only used for CSP headers or file:// isolation - handled natively by Tauri v2 security config.",
+      locations: cspOnlyLocs,
+    };
+  }
+
+  return null;
+}
+
 export interface ApiScanResult {
   mappings: ApiMapping[];
   hardNativePackages: string[];
@@ -334,10 +403,13 @@ export function scanApisAndPackages(
   for (const rule of [...ELECTRON_API_RULES, ...NODE_BUILTIN_RULES]) {
     const locations: SourceLocation[] = [];
     for (const file of files) {
+      if (!file.content.includes(rule.hint) && !(rule.api === "electron.Menu" && file.content.includes("menu."))) {
+        continue;
+      }
       for (const match of file.content.matchAll(rule.pattern)) {
         locations.push({
           file: file.relPath,
-          line: lineNumberAt(file.content, match.index ?? 0),
+          line: lineNumberAt(file, match.index ?? 0),
         });
       }
     }
@@ -353,6 +425,11 @@ export function scanApisAndPackages(
         locations,
       });
     }
+  }
+
+  const sessionMapping = classifySessionUsage(files);
+  if (sessionMapping) {
+    mappings.push(sessionMapping);
   }
 
   for (const rule of PACKAGE_RULES) {

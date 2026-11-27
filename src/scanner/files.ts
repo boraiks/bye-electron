@@ -41,7 +41,7 @@ export interface ScannedFile {
   absPath: string;
   relPath: string;
   content: string;
-  lines: string[];
+  _lineStarts?: number[];
 }
 
 export function normalizeRelPath(rootDir: string, absPath: string): string {
@@ -86,7 +86,6 @@ export function collectSourceFiles(rootDir: string): ScannedFile[] {
           absPath,
           relPath: normalizeRelPath(rootDir, absPath),
           content,
-          lines: content.split(/\r?\n/),
         });
       } catch {
         continue;
@@ -99,10 +98,36 @@ export function collectSourceFiles(rootDir: string): ScannedFile[] {
   return results;
 }
 
-export function lineNumberAt(content: string, index: number): number {
-  let line = 1;
-  for (let i = 0; i < index && i < content.length; i++) {
-    if (content.charCodeAt(i) === 10) line++;
+function buildLineStarts(content: string): number[] {
+  const starts = [0];
+  let idx = content.indexOf("\n");
+  while (idx !== -1) {
+    starts.push(idx + 1);
+    idx = content.indexOf("\n", idx + 1);
   }
-  return line;
+  return starts;
+}
+
+export function lineNumberAt(fileOrContent: ScannedFile | string, index: number): number {
+  let starts: number[];
+  if (typeof fileOrContent === "string") {
+    starts = buildLineStarts(fileOrContent);
+  } else {
+    if (!fileOrContent._lineStarts) {
+      fileOrContent._lineStarts = buildLineStarts(fileOrContent.content);
+    }
+    starts = fileOrContent._lineStarts;
+  }
+
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (starts[mid] <= index) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return Math.max(1, lo);
 }

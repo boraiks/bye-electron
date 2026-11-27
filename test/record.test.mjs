@@ -95,3 +95,56 @@ ipcMain.on("clipboard:copy", (_e, text) => text);
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("record captures IPC from ESM ('type': 'module') Electron projects", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bye-electron-record-esm-"));
+  try {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "esm-electron-app",
+        type: "module",
+        main: "run.js",
+        devDependencies: { electron: "^33.0.0" },
+      })
+    );
+    const mockElectronDir = join(dir, "node_modules", "electron");
+    mkdirSync(mockElectronDir, { recursive: true });
+    writeFileSync(
+      join(mockElectronDir, "package.json"),
+      JSON.stringify({ name: "electron", main: "index.cjs" })
+    );
+    writeFileSync(
+      join(mockElectronDir, "index.cjs"),
+      `
+const handlers = new Map();
+exports.ipcMain = {
+  handle(ch, fn) { handlers.set(ch, fn); },
+  on() {},
+  _invoke(ch, ...args) { return handlers.get(ch)({}, ...args); },
+};
+exports.app = { whenReady: () => Promise.resolve(), getAppMetrics: () => [] };
+`
+    );
+    writeFileSync(
+      join(dir, "run.js"),
+      `
+import { ipcMain } from "electron";
+ipcMain.handle("doc:open", async (_e, path) => ({ path, ok: true }));
+const res = await ipcMain._invoke("doc:open", "diagram.drawio");
+if (!res.ok) process.exit(2);
+`
+    );
+
+    const result = recordProject({
+      targetDir: dir,
+      command: `"${process.execPath}" run.js`,
+    });
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.bundle.calls.length, 1);
+    assert.equal(result.bundle.calls[0].channel, "doc:open");
+    assert.deepEqual(result.bundle.calls[0].result, { path: "diagram.drawio", ok: true });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -19,7 +19,7 @@ function stripLineAndBlockComments(source: string): string {
   );
 }
 
-function extractBalancedBlock(source: string, openBraceIdx: number): string | null {
+export function extractBalancedBlock(source: string, openBraceIdx: number): string | null {
   if (source[openBraceIdx] !== "{") return null;
   let depth = 0;
   let quote: string | null = null;
@@ -51,6 +51,31 @@ function extractBalancedBlock(source: string, openBraceIdx: number): string | nu
     }
   }
   return null;
+}
+
+function extractMultiplexedSubActions(code: string, matchEnd: number): string[] {
+  // Look ahead for the handler body opening brace within a short distance
+  const lookahead = code.slice(matchEnd, matchEnd + 160);
+  const arrowOrFnBrace = lookahead.indexOf("{");
+  if (arrowOrFnBrace === -1) return [];
+  const block = extractBalancedBlock(code, matchEnd + arrowOrFnBrace);
+  if (!block) return [];
+
+  const switchMatch = block.match(
+    /\bswitch\s*\(\s*[A-Za-z_$][A-Za-z0-9_$.]*\.(action|type|cmd|command|method|op)\s*\)\s*\{/
+  );
+  if (!switchMatch || switchMatch.index === undefined) return [];
+
+  const switchBraceIdx = switchMatch.index + switchMatch[0].length - 1;
+  const switchBlock = extractBalancedBlock(block, switchBraceIdx);
+  if (!switchBlock) return [];
+
+  const actions = new Set<string>();
+  const caseRe = /\bcase\s+(['"`])([^'"`]+)\1\s*:/g;
+  for (const m of switchBlock.matchAll(caseRe)) {
+    actions.add(m[2]);
+  }
+  return [...actions];
 }
 
 interface ParsedObjectProp {
@@ -137,6 +162,7 @@ export function extractIpcAndBridge(files: ScannedFile[]): IpcExtractionResult {
         mainHandlers: [],
         rendererCalls: [],
         bridgeMethods: [],
+        subActions: [],
         matched: false,
       };
       channelMap.set(channel, existing);
@@ -150,142 +176,163 @@ export function extractIpcAndBridge(files: ScannedFile[]): IpcExtractionResult {
   }
 
   for (const file of files) {
-    const code = stripLineAndBlockComments(file.content);
-
-    // 1. ipcMain.handle / handleOnce / on / once with string literal channel
-    const ipcMainLiteralRe =
-      /\bipcMain\.(handleOnce|handle|once|on)\s*\(\s*(['"`])([^'"`$\\]+)\2/g;
-    for (const match of code.matchAll(ipcMainLiteralRe)) {
-      const method = match[1];
-      const channel = match[3];
-      const kind: IpcChannel["kind"] =
-        method === "handle" || method === "handleOnce" ? "invoke" : "send";
-      const entry = getOrCreate(channel, kind);
-      entry.mainHandlers.push({
-        file: file.relPath,
-        line: lineNumberAt(code, match.index ?? 0),
-      });
+    // Fast-path skip for files with zero IPC/bridge symbols
+    const hasMain = file.content.includes("ipcMain");
+    const hasRenderer = file.content.includes("ipcRenderer");
+    const hasBridge = file.content.includes("contextBridge");
+    if (!hasMain && !hasRenderer && !hasBridge) {
+      continue;
     }
 
-    // Detect dynamic ipcMain calls (non-literal first argument)
-    const ipcMainAnyRe = /\bipcMain\.(handleOnce|handle|once|on)\s*\(\s*([^,)\s]+)/g;
-    for (const match of code.matchAll(ipcMainAnyRe)) {
-      const arg = match[2];
-      if (
-        !arg.startsWith("'") &&
-        !arg.startsWith('"') &&
-        !(arg.startsWith("`") && !arg.includes("${"))
-      ) {
-        dynamicWarnings.push({
+    const code = stripLineAndBlockComments(file.content);
+
+    // 1. ipcMain handlers + multiplexed switch(*.action) sub-actions
+    if (hasMain) {
+      const ipcMainLiteralRe =
+        /\bipcMain\.(handleOnce|handle|once|on)\s*\(\s*(['"`])([^'"`$\\]+)\2/g;
+      for (const match of code.matchAll(ipcMainLiteralRe)) {
+        const method = match[1];
+        const channel = match[3];
+        const kind: IpcChannel["kind"] =
+          method === "handle" || method === "handleOnce" ? "invoke" : "send";
+        const entry = getOrCreate(channel, kind);
+        const startIdx = match.index ?? 0;
+        entry.mainHandlers.push({
           file: file.relPath,
-          line: lineNumberAt(code, match.index ?? 0),
+          line: lineNumberAt(file, startIdx),
+        });
+
+        const subActions = extractMultiplexedSubActions(code, startIdx + match[0].length);
+        for (const act of subActions) {
+          if (!entry.subActions.includes(act)) {
+            entry.subActions.push(act);
+          }
+        }
+      }
+
+      const ipcMainAnyRe = /\bipcMain\.(handleOnce|handle|once|on)\s*\(\s*([^,)\s]+)/g;
+      for (const match of code.matchAll(ipcMainAnyRe)) {
+        const arg = match[2];
+        if (
+          !arg.startsWith("'") &&
+          !arg.startsWith('"') &&
+          !(arg.startsWith("`") && !arg.includes("${"))
+        ) {
+          dynamicWarnings.push({
+            file: file.relPath,
+            line: lineNumberAt(file, match.index ?? 0),
+          });
+        }
+      }
+    }
+
+    // 2. ipcRenderer calls
+    if (hasRenderer) {
+      const ipcRendererLiteralRe =
+        /\bipcRenderer\.(invoke|sendSync|send|once|on)\s*\(\s*(['"`])([^'"`$\\]+)\2/g;
+      for (const match of code.matchAll(ipcRendererLiteralRe)) {
+        const method = match[1];
+        const channel = match[3];
+        const kind: IpcChannel["kind"] =
+          method === "invoke"
+            ? "invoke"
+            : method === "sendSync"
+              ? "sendSync"
+              : method === "send"
+                ? "send"
+                : "event";
+        const entry = getOrCreate(channel, kind);
+        entry.rendererCalls.push({
+          file: file.relPath,
+          line: lineNumberAt(file, match.index ?? 0),
         });
       }
     }
 
-    // 2. ipcRenderer.invoke / send / sendSync / on / once
-    const ipcRendererLiteralRe =
-      /\bipcRenderer\.(invoke|sendSync|send|once|on)\s*\(\s*(['"`])([^'"`$\\]+)\2/g;
-    for (const match of code.matchAll(ipcRendererLiteralRe)) {
-      const method = match[1];
-      const channel = match[3];
-      const kind: IpcChannel["kind"] =
-        method === "invoke"
-          ? "invoke"
-          : method === "sendSync"
-            ? "sendSync"
-            : method === "send"
-              ? "send"
-              : "event";
-      const entry = getOrCreate(channel, kind);
-      entry.rendererCalls.push({
-        file: file.relPath,
-        line: lineNumberAt(code, match.index ?? 0),
-      });
-    }
-
     // 3. contextBridge.exposeInMainWorld("namespace", { ... })
-    const bridgeRe =
-      /\bcontextBridge\.exposeInMainWorld\s*\(\s*(['"`])([^'"`]+)\1\s*,\s*\{/g;
-    for (const match of code.matchAll(bridgeRe)) {
-      const namespace = match[2];
-      const matchStart = match.index ?? 0;
-      const openBraceIdx = matchStart + match[0].length - 1;
-      const block = extractBalancedBlock(code, openBraceIdx);
-      if (!block) continue;
+    if (hasBridge) {
+      const bridgeRe =
+        /\bcontextBridge\.exposeInMainWorld\s*\(\s*(['"`])([^'"`]+)\1\s*,\s*\{/g;
+      for (const match of code.matchAll(bridgeRe)) {
+        const namespace = match[2];
+        const matchStart = match.index ?? 0;
+        const openBraceIdx = matchStart + match[0].length - 1;
+        const block = extractBalancedBlock(code, openBraceIdx);
+        if (!block) continue;
 
-      const props = splitTopLevelObjectProps(block);
-      for (const prop of props) {
-        const location: SourceLocation = {
-          file: file.relPath,
-          line: lineNumberAt(code, openBraceIdx + prop.offset),
-        };
+        const props = splitTopLevelObjectProps(block);
+        for (const prop of props) {
+          const location: SourceLocation = {
+            file: file.relPath,
+            line: lineNumberAt(file, openBraceIdx + prop.offset),
+          };
 
-        const literalCall = prop.body.match(
-          /\bipcRenderer\.(invoke|sendSync|send|once|on)\s*\(\s*(['"`])([^'"`$\\]+)\2/
-        );
-        if (literalCall) {
-          const rawKind = literalCall[1];
-          const chName = literalCall[3];
-          const bKind: BridgeBinding["kind"] =
-            rawKind === "invoke"
-              ? "invoke"
-              : rawKind === "sendSync"
-                ? "sendSync"
-                : rawKind === "send"
-                  ? "send"
-                  : "on";
-          bridgeBindings.push({
-            namespace,
-            method: prop.name,
-            channel: chName,
-            kind: bKind,
-            dynamicChannel: false,
-            location,
-          });
-          const ch = channelMap.get(chName);
-          if (ch) {
-            const fullName = `${namespace}.${prop.name}`;
-            if (!ch.bridgeMethods.includes(fullName)) {
-              ch.bridgeMethods.push(fullName);
+          const literalCall = prop.body.match(
+            /\bipcRenderer\.(invoke|sendSync|send|once|on)\s*\(\s*(['"`])([^'"`$\\]+)\2/
+          );
+          if (literalCall) {
+            const rawKind = literalCall[1];
+            const chName = literalCall[3];
+            const bKind: BridgeBinding["kind"] =
+              rawKind === "invoke"
+                ? "invoke"
+                : rawKind === "sendSync"
+                  ? "sendSync"
+                  : rawKind === "send"
+                    ? "send"
+                    : "on";
+            bridgeBindings.push({
+              namespace,
+              method: prop.name,
+              channel: chName,
+              kind: bKind,
+              dynamicChannel: false,
+              location,
+            });
+            const ch = channelMap.get(chName);
+            if (ch) {
+              const fullName = `${namespace}.${prop.name}`;
+              if (!ch.bridgeMethods.includes(fullName)) {
+                ch.bridgeMethods.push(fullName);
+              }
             }
+            continue;
           }
-          continue;
-        }
 
-        const dynamicCall = prop.body.match(
-          /\bipcRenderer\.(invoke|sendSync|send|once|on)\s*\(\s*([^,)\s]+)/
-        );
-        if (dynamicCall) {
-          const rawKind = dynamicCall[1];
-          const bKind: BridgeBinding["kind"] =
-            rawKind === "invoke"
-              ? "invoke"
-              : rawKind === "sendSync"
-                ? "sendSync"
-                : rawKind === "send"
-                  ? "send"
-                  : "on";
+          const dynamicCall = prop.body.match(
+            /\bipcRenderer\.(invoke|sendSync|send|once|on)\s*\(\s*([^,)\s]+)/
+          );
+          if (dynamicCall) {
+            const rawKind = dynamicCall[1];
+            const bKind: BridgeBinding["kind"] =
+              rawKind === "invoke"
+                ? "invoke"
+                : rawKind === "sendSync"
+                  ? "sendSync"
+                  : rawKind === "send"
+                    ? "send"
+                    : "on";
+            bridgeBindings.push({
+              namespace,
+              method: prop.name,
+              channel: null,
+              kind: bKind,
+              dynamicChannel: true,
+              location,
+            });
+            continue;
+          }
+
+          const isFn = /=>|\bfunction\b|^\(/.test(prop.body);
           bridgeBindings.push({
             namespace,
             method: prop.name,
             channel: null,
-            kind: bKind,
-            dynamicChannel: true,
+            kind: isFn ? "unknown" : "value",
+            dynamicChannel: false,
             location,
           });
-          continue;
         }
-
-        const isFn = /=>|\bfunction\b|^\(/.test(prop.body);
-        bridgeBindings.push({
-          namespace,
-          method: prop.name,
-          channel: null,
-          kind: isFn ? "unknown" : "value",
-          dynamicChannel: false,
-          location,
-        });
       }
     }
   }

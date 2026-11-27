@@ -65,13 +65,18 @@ function detectPreloadFiles(files: ScannedFile[]): string[] {
   return [...preloads].sort();
 }
 
-function findPatternLocations(files: ScannedFile[], re: RegExp): SourceLocation[] {
+function findPatternLocations(
+  files: ScannedFile[],
+  hint: string,
+  re: RegExp
+): SourceLocation[] {
   const locs: SourceLocation[] = [];
   for (const file of files) {
+    if (!file.content.includes(hint)) continue;
     for (const m of file.content.matchAll(re)) {
       locs.push({
         file: file.relPath,
-        line: lineNumberAt(file.content, m.index ?? 0),
+        line: lineNumberAt(file, m.index ?? 0),
       });
     }
   }
@@ -161,7 +166,9 @@ export function analyzeProject(targetDir: string): ScanReport {
 
   const files = collectSourceFiles(absDir);
   const hasElectronImport = files.some((f) =>
-    /from\s+['"]electron['"]|require\s*\(\s*['"]electron['"]\s*\)/.test(f.content)
+    /^[ \t]*(?:import\s+[\s\S]{1,200}?\s+from\s+['"]electron['"]|(?:const|let|var)\s+[^;\n]+=\s*require\s*\(\s*['"]electron['"]\s*\))/m.test(
+      f.content
+    )
   );
   const isElectronProject = Boolean(electronVersion) || hasElectronImport;
 
@@ -170,7 +177,11 @@ export function analyzeProject(targetDir: string): ScanReport {
 
   const risks: RiskFinding[] = [];
 
-  const nodeIntLocs = findPatternLocations(files, /\bnodeIntegration\s*:\s*true\b/g);
+  const nodeIntLocs = findPatternLocations(
+    files,
+    "nodeIntegration",
+    /\bnodeIntegration\s*:\s*true\b/g
+  );
   if (nodeIntLocs.length > 0) {
     risks.push({
       id: "node-integration-true",
@@ -181,7 +192,11 @@ export function analyzeProject(targetDir: string): ScanReport {
     });
   }
 
-  const ctxIsoLocs = findPatternLocations(files, /\bcontextIsolation\s*:\s*false\b/g);
+  const ctxIsoLocs = findPatternLocations(
+    files,
+    "contextIsolation",
+    /\bcontextIsolation\s*:\s*false\b/g
+  );
   if (ctxIsoLocs.length > 0) {
     risks.push({
       id: "context-isolation-false",
@@ -192,10 +207,10 @@ export function analyzeProject(targetDir: string): ScanReport {
     });
   }
 
-  const remoteLocs = findPatternLocations(
-    files,
-    /\benableRemoteModule\s*:\s*true\b|@electron\/remote/g
-  );
+  const remoteLocs = [
+    ...findPatternLocations(files, "enableRemoteModule", /\benableRemoteModule\s*:\s*true\b/g),
+    ...findPatternLocations(files, "@electron/remote", /@electron\/remote/g),
+  ];
   if (Object.prototype.hasOwnProperty.call(allDeps, "@electron/remote")) {
     remoteLocs.unshift({ file: "package.json", line: 1 });
   }

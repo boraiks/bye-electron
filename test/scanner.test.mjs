@@ -107,3 +107,57 @@ const x = ipcRenderer.sendSync("sync:get");
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("scanner distinguishes CSP-only session usage and extracts multiplexed switch sub-actions", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bye-electron-mux-"));
+  try {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "mux-app",
+        type: "module",
+        main: "main.js",
+        devDependencies: { electron: "^33.0.0" },
+      })
+    );
+    writeFileSync(
+      join(dir, "main.js"),
+      `
+import { ipcMain, session, Menu as menu } from "electron";
+session.defaultSession.webRequest.onHeadersReceived((d, cb) => {
+  cb({ responseHeaders: { "Content-Security-Policy": ["default-src 'self'"] } });
+});
+menu.buildFromTemplate([]);
+ipcMain.on("rendererReq", (event, args) => {
+  switch (args.action) {
+    case "openFile": return 1;
+    case "saveFile": return 2;
+    case "watchFile": return 3;
+  }
+});
+`
+    );
+    writeFileSync(
+      join(dir, "preload.js"),
+      `
+const { contextBridge, ipcRenderer } = require("electron");
+contextBridge.exposeInMainWorld("electron", {
+  request: (msg) => ipcRenderer.send("rendererReq", msg),
+});
+`
+    );
+
+    const report = runScan(dir);
+    assert.equal(report.readiness.score, 100);
+    assert.ok(report.apiMappings.some((m) => m.api === "electron.Menu"));
+    assert.ok(
+      report.apiMappings.some(
+        (m) => m.api === "electron.session (CSP / file:// guard)" && m.difficulty === "easy"
+      )
+    );
+    const reqCh = report.ipcChannels.find((c) => c.channel === "rendererReq");
+    assert.deepEqual(reqCh?.subActions, ["openFile", "saveFile", "watchFile"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

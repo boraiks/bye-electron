@@ -49,8 +49,12 @@ export function renderScanReport(report: ScanReport, planPath: string | null): s
     for (const ch of report.ipcChannels) {
       const status = ch.matched ? "matched" : "partial";
       const bridge = ch.bridgeMethods.length > 0 ? ` [${ch.bridgeMethods.join(", ")}]` : "";
+      const subs =
+        ch.subActions.length > 0
+          ? ` {${ch.subActions.length} actions: ${ch.subActions.slice(0, 5).join(", ")}${ch.subActions.length > 5 ? ", ..." : ""}}`
+          : "";
       lines.push(
-        `  - ${pad(ch.channel, 22)} -> ${pad(ch.rustCommand, 20)} (${ch.kind}, ${status})${bridge}`
+        `  - ${pad(ch.channel, 22)} -> ${pad(ch.rustCommand, 20)} (${ch.kind}, ${status})${bridge}${subs}`
       );
     }
   }

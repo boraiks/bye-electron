@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import type { ScanReport } from "../scanner/types.js";
 import type { GeneratedFile, ScaffoldOptions, ScaffoldResult } from "./types.js";
@@ -80,7 +80,11 @@ export function toIdentifier(raw: string | null): string {
   return `com.byeelectron.${slug || "app"}`;
 }
 
-function guessFrontendDist(targetDir: string, explicit?: string): string {
+function guessFrontendDist(
+  targetDir: string,
+  mainEntry: string | null,
+  explicit?: string
+): string {
   if (explicit) return explicit;
   const candidates = [
     "dist",
@@ -93,6 +97,20 @@ function guessFrontendDist(targetDir: string, explicit?: string): string {
   for (const rel of candidates) {
     if (existsSync(resolve(targetDir, rel, "index.html"))) {
       return `../${rel}`;
+    }
+  }
+  // Fallback: inspect mainEntry for loadFile/loadURL hints (e.g., uninitialized submodules)
+  if (mainEntry) {
+    const mainAbs = resolve(targetDir, mainEntry);
+    if (existsSync(mainAbs)) {
+      try {
+        const src = readFileSync(mainAbs, "utf8");
+        if (src.includes("drawio/src/main/webapp")) {
+          return "../drawio/src/main/webapp";
+        }
+      } catch {
+        // ignore
+      }
     }
   }
   return "../dist";
@@ -204,6 +222,9 @@ function buildCommandsRs(report: ScanReport): string {
       ? `${ch.mainHandlers[0].file}:${ch.mainHandlers[0].line}`
       : "renderer-only";
     lines.push(`// TODO(bye-electron): port Electron channel "${ch.channel}" (${ch.kind}) from ${origin}`);
+    if (ch.subActions.length > 0) {
+      lines.push(`// Multiplexed sub-actions (${ch.subActions.length}): ${ch.subActions.join(", ")}`);
+    }
     lines.push("#[tauri::command]");
     lines.push(`pub async fn ${ch.rustCommand}(payload: Option<Value>) -> Result<Value, String> {`);
     lines.push(`    let _ = payload;`);
@@ -282,7 +303,11 @@ export function runScaffold(report: ScanReport, options: ScaffoldOptions): Scaff
   const version = report.project.appVersion ?? "0.1.0";
   const crateName = toCrateName(appName);
   const identifier = toIdentifier(appName);
-  const frontendDist = guessFrontendDist(rootDir, options.frontendDist);
+  const frontendDist = guessFrontendDist(
+    rootDir,
+    report.project.mainEntry,
+    options.frontendDist
+  );
   const hasTray = report.apiMappings.some((m) => m.api === "electron.Tray");
 
   const plugins = report.recommendedPlugins.filter((p) =>
