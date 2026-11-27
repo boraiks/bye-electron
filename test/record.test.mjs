@@ -148,3 +148,29 @@ if (!res.ok) process.exit(2);
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("record merges multi-phase baselines preferring window-ready launch and settled process RAM", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bye-electron-record-baseline-"));
+  try {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "phase-app", devDependencies: { electron: "^33.0.0" } })
+    );
+    mkdirSync(join(dir, ".bye-electron"), { recursive: true });
+    writeFileSync(
+      join(dir, ".bye-electron", "recordings.jsonl"),
+      [
+        JSON.stringify({ type: "baseline", phase: "when-ready", coldLaunchMs: 410, idleRamMb: 92.4, processCount: 1 }),
+        JSON.stringify({ type: "baseline", phase: "window-ready", coldLaunchMs: 890, idleRamMb: 310.2, processCount: 4 }),
+        JSON.stringify({ type: "baseline", phase: "settled", coldLaunchMs: null, idleRamMb: 540.8, processCount: 4 }),
+      ].join("\n") + "\n"
+    );
+
+    const result = recordProject({ targetDir: dir, prepareOnly: true });
+    assert.equal(result.bundle.baseline.coldLaunchMs, 890);
+    assert.equal(result.bundle.baseline.idleRamMb, 540.8);
+    assert.equal(result.bundle.baseline.processCount, 4);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

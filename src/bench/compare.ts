@@ -17,6 +17,7 @@ export interface MetricComparison {
 export interface BenchOptions {
   targetDir: string;
   cardPath?: string;
+  ramLabel?: string;
   electronRamMb?: number;
   electronSizeMb?: number;
   electronLaunchMs?: number;
@@ -30,6 +31,7 @@ export interface BenchReport {
   generatedAt: string;
   targetDir: string;
   appName: string;
+  ramLabel: string;
   idleRam: MetricComparison;
   appSize: MetricComparison;
   coldLaunch: MetricComparison;
@@ -187,6 +189,7 @@ export function runBench(options: BenchOptions): BenchReport {
     generatedAt: new Date().toISOString(),
     targetDir: rootDir,
     appName,
+    ramLabel: options.ramLabel || "Idle RAM",
     idleRam: compareLowerIsBetter(electronRam, tauriRam, "MB"),
     appSize: compareLowerIsBetter(electronSize, tauriSize, "MB"),
     coldLaunch: compareLowerIsBetter(electronLaunch, tauriLaunch, "ms"),

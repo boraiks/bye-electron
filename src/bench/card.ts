@@ -68,7 +68,7 @@ export function renderBenchSvg(report: BenchReport): string {
   <text x="28" y="38" fill="#f0f6fc" font-size="18" font-weight="700">${escXml(title)}</text>
   <text x="28" y="58" fill="#8b949e" font-size="12">Electron -> Tauri v2 Benchmark | ${escXml(parityText)}</text>
   <line x1="28" y1="74" x2="652" y2="74" stroke="#21262d" stroke-width="1" />
-${fmtMetricRow("Idle RAM", report.idleRam, 92, false)}
+${fmtMetricRow(report.ramLabel || "Idle RAM", report.idleRam, 92, false)}
 ${fmtMetricRow("App Size", report.appSize, 168, false)}
 ${fmtMetricRow("Cold Launch", report.coldLaunch, 244, true)}
   <line x1="28" y1="312" x2="652" y2="312" stroke="#21262d" stroke-width="1" />

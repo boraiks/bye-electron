@@ -46,12 +46,14 @@ Options:
   --dev-url <url>           Set Tauri devUrl (e.g. http://localhost:5173)
   --toolchain <name>        Pin Rust toolchain in rust-toolchain.toml (default: stable)
   --cmd <command>           Launch command to execute under IPC recorder
+  --timeout <ms>            Auto-exit recorded Electron app after <ms> milliseconds
   --candidate <file>        Path to Tauri replay results JSON/JSONL for verify
   --runner <command>        Command that runs Tauri replay before verify
   --ignore-keys <a,b>       Comma-separated JSON keys to ignore during verify
   --cargo-check             Run cargo check on src-tauri/Cargo.toml during verify
   --strict                  Exit with code 2 unless verify verdict is VERIFIED
   --card <file.svg>         Export shareable SVG benchmark card during bench
+  --ram-label <label>       Label for RAM row on benchmark card (default: Idle RAM)
   --electron-ram <MB>       Override Electron idle RAM in MB for bench
   --electron-size <MB>      Override Electron app size in MB for bench
   --electron-launch <ms>    Override Electron cold launch in ms for bench
@@ -65,10 +67,12 @@ const VALUE_FLAGS = new Set([
   "--dev-url",
   "--toolchain",
   "--cmd",
+  "--timeout",
   "--candidate",
   "--runner",
   "--ignore-keys",
   "--card",
+  "--ram-label",
   "--electron-ram",
   "--electron-size",
   "--electron-launch",
@@ -187,11 +191,16 @@ function main(argv: string[]): number {
   }
 
   if (cmd === "record") {
+    if (!existsSync(resolve(target))) {
+      process.stderr.write(`Error: target directory not found: ${resolve(target)}\n`);
+      return 1;
+    }
     const command = getFlagValue(rest, "--cmd");
     const result = recordProject({
       targetDir: target,
       prepareOnly: !command,
       command,
+      timeoutMs: getNumberFlag(rest, "--timeout"),
     });
     if (asJson) {
       process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -228,6 +237,7 @@ function main(argv: string[]): number {
     const report = benchProject({
       targetDir: target,
       cardPath: getFlagValue(rest, "--card"),
+      ramLabel: getFlagValue(rest, "--ram-label"),
       electronRamMb: getNumberFlag(rest, "--electron-ram"),
       electronSizeMb: getNumberFlag(rest, "--electron-size"),
       electronLaunchMs: getNumberFlag(rest, "--electron-launch"),

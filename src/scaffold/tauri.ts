@@ -161,6 +161,7 @@ function buildTauriConf(
   version: string,
   identifier: string,
   frontendDist: string,
+  plugins: string[],
   devUrl?: string
 ): string {
   const build: Record<string, unknown> = { frontendDist };
@@ -168,7 +169,7 @@ function buildTauriConf(
     build.devUrl = devUrl;
   }
 
-  const conf = {
+  const conf: Record<string, unknown> = {
     $schema: "https://schema.tauri.app/config/2",
     productName: appName,
     version,
@@ -195,6 +196,14 @@ function buildTauriConf(
       icon: ["icons/icon.png", "icons/icon.ico"],
     },
   };
+  if (plugins.includes("tauri-plugin-updater")) {
+    conf.plugins = {
+      updater: {
+        pubkey: "",
+        endpoints: [],
+      },
+    };
+  }
   return JSON.stringify(conf, null, 2) + "\n";
 }
 
@@ -381,7 +390,7 @@ export function runScaffold(report: ScanReport, options: ScaffoldOptions): Scaff
     writeManagedFile(
       rootDir,
       "src-tauri/tauri.conf.json",
-      buildTauriConf(appName, version, identifier, frontendDist, options.devUrl),
+      buildTauriConf(appName, version, identifier, frontendDist, plugins, options.devUrl),
       force,
       dryRun
     )

@@ -110,6 +110,7 @@ test("scaffold generates match-action Rust dispatcher, release profile, and call
         name: "drawio-like",
         version: "1.0.0",
         main: "main.js",
+        dependencies: { "electron-updater": "^6.0.0" },
         devDependencies: { electron: "^33.0.0" },
       })
     );
@@ -147,6 +148,9 @@ contextBridge.exposeInMainWorld("process", {
     assert.match(cargo, /lto = true/);
     assert.match(cargo, /strip = true/);
 
+    const tauriConf = JSON.parse(readFileSync(join(dir, "src-tauri/tauri.conf.json"), "utf8"));
+    assert.deepEqual(tauriConf.plugins?.updater, { pubkey: "", endpoints: [] });
+
     const commandsRs = readFileSync(join(dir, "src-tauri/src/commands.rs"), "utf8");
     assert.match(commandsRs, /match action \{/);
     assert.match(commandsRs, /"openFile" =>/);
@@ -180,10 +184,10 @@ contextBridge.exposeInMainWorld("process", {
     assert.equal(sandbox.window.process.type, "renderer");
     assert.equal(typeof sandbox.window.process.versions, "object");
 
-    // Test callback-style success
+    // Test callback-style success + stripping non-serializable function props (e.g. watchFile listener)
     let cbResult = null;
     await sandbox.window.electron.request(
-      { action: "openFile", path: "a.drawio" },
+      { action: "openFile", path: "a.drawio", listener: () => {} },
       (res) => { cbResult = res; },
       () => {}
     );

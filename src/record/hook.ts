@@ -120,37 +120,53 @@ function wrapElectronModule(electron) {
 
   if (ipcMain && typeof ipcMain.on === "function") {
     const origOn = ipcMain.on.bind(ipcMain);
+    const seenByChannel = new Map();
     ipcMain.on = function wrappedOn(channel, listener) {
       return origOn(channel, function recordedOn(event, ...args) {
+        const ch = String(channel);
+        let seen = seenByChannel.get(ch);
+        if (!seen) {
+          seen = new WeakSet();
+          seenByChannel.set(ch, seen);
+        }
+        const alreadyRecorded = event && typeof event === "object" && seen.has(event);
+        if (event && typeof event === "object") {
+          seen.add(event);
+        }
         const t0 = Date.now();
-        const callSeq = ++seq;
         const hadReturn = event && Object.prototype.hasOwnProperty.call(event, "returnValue");
         const prevReturn = hadReturn ? event.returnValue : undefined;
         try {
           const out = listener(event, ...args);
-          const isSync = Boolean(event && event.returnValue !== prevReturn && event.returnValue !== undefined);
-          appendRecord({
-            type: "ipc",
-            seq: callSeq,
-            ts: new Date().toISOString(),
-            kind: isSync ? "sendSync" : "send",
-            channel: String(channel),
-            args: safeSerialize(args),
-            result: isSync ? safeSerialize(event.returnValue) : undefined,
-            durationMs: Date.now() - t0,
-          });
+          if (!alreadyRecorded) {
+            const callSeq = ++seq;
+            const isSync = Boolean(event && event.returnValue !== prevReturn && event.returnValue !== undefined);
+            appendRecord({
+              type: "ipc",
+              seq: callSeq,
+              ts: new Date().toISOString(),
+              kind: isSync ? "sendSync" : "send",
+              channel: ch,
+              args: safeSerialize(args),
+              result: isSync ? safeSerialize(event.returnValue) : undefined,
+              durationMs: Date.now() - t0,
+            });
+          }
           return out;
         } catch (err) {
-          appendRecord({
-            type: "ipc",
-            seq: callSeq,
-            ts: new Date().toISOString(),
-            kind: "send",
-            channel: String(channel),
-            args: safeSerialize(args),
-            error: err && err.message ? String(err.message) : String(err),
-            durationMs: Date.now() - t0,
-          });
+          if (!alreadyRecorded) {
+            const callSeq = ++seq;
+            appendRecord({
+              type: "ipc",
+              seq: callSeq,
+              ts: new Date().toISOString(),
+              kind: "send",
+              channel: ch,
+              args: safeSerialize(args),
+              error: err && err.message ? String(err.message) : String(err),
+              durationMs: Date.now() - t0,
+            });
+          }
           throw err;
         }
       });
@@ -159,8 +175,8 @@ function wrapElectronModule(electron) {
 
   const app = electron.app;
   if (app && typeof app.whenReady === "function") {
-    app.whenReady().then(() => {
-      const coldLaunchMs = Date.now() - startedAt;
+    let windowReadyRecorded = false;
+    function sampleMemory() {
       let idleRamMb = null;
       let processCount = null;
       try {
@@ -176,13 +192,66 @@ function wrapElectronModule(electron) {
       } catch {
         // ignore
       }
+      return { idleRamMb, processCount };
+    }
+
+    function emitBaseline(phase, coldLaunchMs) {
+      const mem = sampleMemory();
       appendRecord({
         type: "baseline",
+        phase,
         ts: new Date().toISOString(),
         coldLaunchMs,
-        idleRamMb,
-        processCount,
+        idleRamMb: mem.idleRamMb,
+        processCount: mem.processCount,
       });
+    }
+
+    if (typeof app.on === "function") {
+      app.on("browser-window-created", (_event, win) => {
+        if (windowReadyRecorded || !win) return;
+        const markReady = () => {
+          if (windowReadyRecorded) return;
+          windowReadyRecorded = true;
+          emitBaseline("window-ready", Date.now() - startedAt);
+        };
+        if (typeof win.once === "function") {
+          win.once("ready-to-show", markReady);
+        }
+        if (win.webContents && typeof win.webContents.once === "function") {
+          win.webContents.once("did-finish-load", markReady);
+        }
+      });
+      app.on("before-quit", () => {
+        emitBaseline("before-quit", null);
+      });
+    }
+
+    app.whenReady().then(() => {
+      emitBaseline("when-ready", Date.now() - startedAt);
+      const settleTimer = setTimeout(() => {
+        emitBaseline("settled", null);
+      }, 4500);
+      if (settleTimer && typeof settleTimer.unref === "function") {
+        settleTimer.unref();
+      }
+
+      const autoExitMs = Number(process.env.BYE_ELECTRON_AUTO_EXIT_MS || "0");
+      if (Number.isFinite(autoExitMs) && autoExitMs > 0) {
+        const exitDelay = Math.max(1500, autoExitMs - 1000);
+        const exitTimer = setTimeout(() => {
+          emitBaseline("final", null);
+          try {
+            if (typeof app.exit === "function") app.exit(0);
+            else process.exit(0);
+          } catch {
+            process.exit(0);
+          }
+        }, exitDelay);
+        if (exitTimer && typeof exitTimer.unref === "function") {
+          exitTimer.unref();
+        }
+      }
     }).catch(() => {});
   }
 
@@ -294,6 +363,8 @@ export function compileRecordingBundle(
 
   if (existsSync(jsonlPath)) {
     const raw = readFileSync(jsonlPath, "utf8");
+    let hasWindowReadyLaunch = false;
+    let bestProcessCount = -1;
     for (const line of raw.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed) continue;
@@ -305,14 +376,22 @@ export function compileRecordingBundle(
       }
 
       if (parsed.type === "baseline") {
+        const phase = typeof parsed.phase === "string" ? parsed.phase : "";
         if (typeof parsed.coldLaunchMs === "number") {
-          baseline.coldLaunchMs = parsed.coldLaunchMs;
+          if (phase === "window-ready") {
+            baseline.coldLaunchMs = parsed.coldLaunchMs;
+            hasWindowReadyLaunch = true;
+          } else if (!hasWindowReadyLaunch) {
+            baseline.coldLaunchMs = parsed.coldLaunchMs;
+          }
         }
-        if (typeof parsed.idleRamMb === "number") {
+        const procCount = typeof parsed.processCount === "number" ? parsed.processCount : 0;
+        if (typeof parsed.idleRamMb === "number" && procCount >= bestProcessCount) {
           baseline.idleRamMb = parsed.idleRamMb;
-        }
-        if (typeof parsed.processCount === "number") {
-          baseline.processCount = parsed.processCount;
+          if (typeof parsed.processCount === "number") {
+            baseline.processCount = parsed.processCount;
+            bestProcessCount = parsed.processCount;
+          }
         }
       } else if (parsed.type === "ipc" && typeof parsed.channel === "string") {
         const channel = parsed.channel;
@@ -397,17 +476,21 @@ export function runRecord(options: RecordOptions): RecordResult {
     const loaderFlags = isEsmProject
       ? `--require "${posixHookPath}" --import "${esmUrl}"`
       : `--require "${posixHookPath}"`;
-    const env = {
+    const timeoutMs = options.timeoutMs ?? 120_000;
+    const env: NodeJS.ProcessEnv = {
       ...process.env,
       BYE_ELECTRON_RECORD_FILE: jsonlPath,
       NODE_OPTIONS: `${existingNodeOpts}${loaderFlags}`,
     };
+    if (options.timeoutMs !== undefined) {
+      env.BYE_ELECTRON_AUTO_EXIT_MS = String(options.timeoutMs);
+    }
     const res = spawnSync(options.command, {
       cwd: rootDir,
       shell: true,
       env,
       stdio: "inherit",
-      timeout: options.timeoutMs ?? 120_000,
+      timeout: timeoutMs + 5000,
     });
     exitCode = res.status;
   }

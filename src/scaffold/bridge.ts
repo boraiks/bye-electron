@@ -82,6 +82,19 @@ export function generateFrontendShim(report: ScanReport): string {
     return /^[0-9]/.test(cleaned) ? "cmd_" + cleaned : cleaned || "ipc_command";
   }
 
+  function sanitizeArg(arg) {
+    if (arg && typeof arg === "object" && !Array.isArray(arg)) {
+      const clone = {};
+      for (const k of Object.keys(arg)) {
+        if (typeof arg[k] !== "function") {
+          clone[k] = arg[k];
+        }
+      }
+      return clone;
+    }
+    return arg;
+  }
+
   // Supports both Promise-style calls (await api.foo(arg)) and callback-style calls (api.request(msg, onOk, onErr)).
   function invokeChannel(rustCommand, rawArgs) {
     const args = Array.from(rawArgs || []);
@@ -91,7 +104,8 @@ export function generateFrontendShim(report: ScanReport): string {
     }
     const onSuccess = callbacks[0];
     const onError = callbacks[1];
-    const payload = args.length === 0 ? null : args.length === 1 ? args[0] : args;
+    const cleanArgs = args.map(sanitizeArg);
+    const payload = cleanArgs.length === 0 ? null : cleanArgs.length === 1 ? cleanArgs[0] : cleanArgs;
 
     const promise = invoke(rustCommand, { payload });
     if (onSuccess || onError) {

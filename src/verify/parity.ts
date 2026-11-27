@@ -410,10 +410,15 @@ function runConfigChecks(srcTauriDir: string): VerifyReport["configChecks"] {
       cwd: srcTauriDir,
       env: resolveCargoEnv(srcTauriDir),
       encoding: "utf8",
-      timeout: 180_000,
+      timeout: 300_000,
     });
     cargoCheck.passed = res.status === 0;
-    cargoCheck.output = ((res.stdout ?? "") + (res.stderr ?? "")).trim().slice(0, 2000);
+    const rawOut = ((res.stdout ?? "") + "\n" + (res.stderr ?? "")).trim();
+    const timedOut = (res.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+    const suffix = timedOut
+      ? "\n[bye-electron] cargo check timed out after 300s (first-time crate download is cached; retry verify --cargo-check)."
+      : "";
+    cargoCheck.output = (rawOut + suffix).slice(-4000);
   }
 
   let verdict: VerifyReport["verdict"] = "IN_PROGRESS";
