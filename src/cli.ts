@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
 import {
   VERSION,
   benchProject,
@@ -42,6 +44,7 @@ Options:
   --global                  Install agent skills into home directory during setup
   --frontend-dist <dir>     Override Tauri frontendDist path
   --dev-url <url>           Set Tauri devUrl (e.g. http://localhost:5173)
+  --toolchain <name>        Pin Rust toolchain in rust-toolchain.toml (default: stable)
   --cmd <command>           Launch command to execute under IPC recorder
   --candidate <file>        Path to Tauri replay results JSON/JSONL for verify
   --runner <command>        Command that runs Tauri replay before verify
@@ -60,6 +63,7 @@ Options:
 const VALUE_FLAGS = new Set([
   "--frontend-dist",
   "--dev-url",
+  "--toolchain",
   "--cmd",
   "--candidate",
   "--runner",
@@ -140,6 +144,10 @@ function main(argv: string[]): number {
   }
 
   if (cmd === "scan") {
+    if (!existsSync(resolve(target))) {
+      process.stderr.write(`Error: target directory not found: ${resolve(target)}\n`);
+      return 1;
+    }
     const shouldWrite = rest.includes("--write") || rest.includes("-w");
     const report = runScan(target);
     const planPath = shouldWrite ? writeScanPlan(report.project.targetDir, report) : null;
@@ -153,6 +161,10 @@ function main(argv: string[]): number {
   }
 
   if (cmd === "scaffold") {
+    if (!existsSync(resolve(target))) {
+      process.stderr.write(`Error: target directory not found: ${resolve(target)}\n`);
+      return 1;
+    }
     try {
       const result = scaffoldProject({
         targetDir: target,
@@ -160,6 +172,7 @@ function main(argv: string[]): number {
         dryRun: rest.includes("--dry-run"),
         frontendDist: getFlagValue(rest, "--frontend-dist"),
         devUrl: getFlagValue(rest, "--dev-url"),
+        toolchain: getFlagValue(rest, "--toolchain"),
       });
       if (asJson) {
         process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

@@ -43,6 +43,14 @@ export function renderVerifyReport(report: VerifyReport): string {
     }
   }
 
+  if (report.configChecks.warnings.length > 0) {
+    lines.push("");
+    lines.push(`Config & Wiring Checks (${report.configChecks.warnings.length} warning(s))`);
+    for (const w of report.configChecks.warnings) {
+      lines.push(`  - ${w}`);
+    }
+  }
+
   const remaining = p.commands.filter((c) => !c.implemented);
   if (remaining.length > 0) {
     lines.push("");

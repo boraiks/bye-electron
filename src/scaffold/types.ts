@@ -4,6 +4,7 @@ export interface ScaffoldOptions {
   dryRun?: boolean;
   frontendDist?: string;
   devUrl?: string;
+  toolchain?: string;
 }
 
 export interface GeneratedFile {

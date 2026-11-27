@@ -61,5 +61,11 @@ export interface VerifyReport {
     passed: boolean | null;
     output: string | null;
   };
+  configChecks: {
+    tauriConfValid: boolean;
+    capabilitiesValid: boolean;
+    shimWiredInHtml: boolean | null;
+    warnings: string[];
+  };
   verdict: "VERIFIED" | "IN_PROGRESS" | "FAILED";
 }

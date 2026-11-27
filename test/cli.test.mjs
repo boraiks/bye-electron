@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -64,4 +64,14 @@ test("bye-electron scan --write writes .bye-electron/plan.json", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("bye-electron scan fails cleanly with exit code 1 on nonexistent path", () => {
+  const res = spawnSync(
+    process.execPath,
+    [cliPath, "scan", "nonexistent-path-xyz-99999"],
+    { encoding: "utf8" }
+  );
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /target directory not found/i);
 });

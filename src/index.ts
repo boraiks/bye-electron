@@ -1,4 +1,4 @@
-export const VERSION = "0.1.0";
+export { VERSION } from "./version.js";
 
 export { runScan, renderScanReport, writeScanPlan } from "./commands/scan.js";
 export { scaffoldProject, renderScaffoldResult } from "./commands/scaffold.js";

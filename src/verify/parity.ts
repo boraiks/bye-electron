@@ -319,12 +319,96 @@ export function runVerify(options: VerifyOptions): VerifyReport {
     passed: null as boolean | null,
     output: null as string | null,
   };
+function resolveCargoEnv(srcTauriDir: string): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  if (process.platform !== "win32" || env.RUSTUP_TOOLCHAIN) {
+    return env;
+  }
+  const tcPath = resolve(srcTauriDir, "rust-toolchain.toml");
+  const tcContent = existsSync(tcPath) ? readFileSync(tcPath, "utf8") : "";
+  if (tcContent.includes("msvc")) {
+    return env;
+  }
+  // If default host is gnu on Windows but MSVC toolchain is installed, prefer MSVC to avoid missing dlltool.exe
+  const listRes = spawnSync("rustup", ["toolchain", "list"], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  if (
+    listRes.status === 0 &&
+    listRes.stdout.includes("windows-gnu (active") &&
+    listRes.stdout.includes("stable-x86_64-pc-windows-msvc")
+  ) {
+    env.RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-msvc";
+  }
+  return env;
+}
+
+function runConfigChecks(srcTauriDir: string): VerifyReport["configChecks"] {
+  const warnings: string[] = [];
+  let tauriConfValid = false;
+  let capabilitiesValid = false;
+  let shimWiredInHtml: boolean | null = null;
+
+  const confPath = resolve(srcTauriDir, "tauri.conf.json");
+  let frontendDist: string | null = null;
+  if (existsSync(confPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(confPath, "utf8")) as {
+        build?: { frontendDist?: string };
+      };
+      tauriConfValid = true;
+      if (typeof parsed.build?.frontendDist === "string") {
+        frontendDist = parsed.build.frontendDist;
+      }
+    } catch {
+      warnings.push("src-tauri/tauri.conf.json is not valid JSON.");
+    }
+  } else {
+    warnings.push("src-tauri/tauri.conf.json is missing.");
+  }
+
+  const capPath = resolve(srcTauriDir, "capabilities", "default.json");
+  if (existsSync(capPath)) {
+    try {
+      const cap = JSON.parse(readFileSync(capPath, "utf8")) as {
+        permissions?: unknown;
+      };
+      capabilitiesValid = Array.isArray(cap.permissions);
+      if (!capabilitiesValid) {
+        warnings.push("src-tauri/capabilities/default.json is missing a permissions array.");
+      }
+    } catch {
+      warnings.push("src-tauri/capabilities/default.json is not valid JSON.");
+    }
+  } else {
+    warnings.push("src-tauri/capabilities/default.json is missing.");
+  }
+
+  if (frontendDist) {
+    const indexPath = resolve(srcTauriDir, frontendDist, "index.html");
+    if (existsSync(indexPath)) {
+      const html = readFileSync(indexPath, "utf8");
+      shimWiredInHtml = html.includes("electron-shim.js");
+      if (!shimWiredInHtml) {
+        warnings.push(
+          `index.html in ${frontendDist} does not include <script src="./electron-shim.js"></script> yet.`
+        );
+      }
+    }
+  }
+
+  return { tauriConfValid, capabilitiesValid, shimWiredInHtml, warnings };
+}
+
   const srcTauriDir = resolve(rootDir, "src-tauri");
+  const configChecks = runConfigChecks(srcTauriDir);
   const cargoToml = resolve(srcTauriDir, "Cargo.toml");
   if (options.cargoCheck && existsSync(cargoToml)) {
     cargoCheck.ran = true;
     const res = spawnSync("cargo", ["check"], {
       cwd: srcTauriDir,
+      env: resolveCargoEnv(srcTauriDir),
       encoding: "utf8",
       timeout: 180_000,
     });
@@ -369,6 +453,7 @@ export function runVerify(options: VerifyOptions): VerifyReport {
       cases,
     },
     cargoCheck,
+    configChecks,
     verdict,
   };
 

@@ -349,11 +349,12 @@ export function runScaffold(report: ScanReport, options: ScaffoldOptions): Scaff
 
   const files: GeneratedFile[] = [];
 
+  const toolchain = options.toolchain?.trim() || "stable";
   files.push(
     writeManagedFile(
       rootDir,
       "src-tauri/rust-toolchain.toml",
-      `[toolchain]\nchannel = "stable"\n`,
+      `[toolchain]\nchannel = ${JSON.stringify(toolchain)}\n`,
       force,
       dryRun
     )
@@ -432,7 +433,7 @@ export function runScaffold(report: ScanReport, options: ScaffoldOptions): Scaff
     writeManagedFile(rootDir, "src-tauri/icons/icon.ico", iconIco, force, dryRun)
   );
 
-  // Generate frontend compatibility bridge shim
+  // Generate frontend compatibility bridge shim (both in .bye-electron/bridge and inside frontendDist if present)
   const shimSource = generateFrontendShim(report);
   files.push(
     writeManagedFile(
@@ -443,6 +444,15 @@ export function runScaffold(report: ScanReport, options: ScaffoldOptions): Scaff
       dryRun
     )
   );
+  const absFrontendDist = resolve(rootDir, "src-tauri", frontendDist);
+  if (existsSync(absFrontendDist)) {
+    const relFrontendShim = relative(rootDir, resolve(absFrontendDist, "electron-shim.js"))
+      .split("\\")
+      .join("/");
+    files.push(
+      writeManagedFile(rootDir, relFrontendShim, shimSource, force, dryRun)
+    );
+  }
 
   // Save scan plan alongside scaffold
   files.push(

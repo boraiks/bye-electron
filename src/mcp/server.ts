@@ -4,9 +4,10 @@ import { recordProject } from "../commands/record.js";
 import { scaffoldProject } from "../commands/scaffold.js";
 import { runScan, writeScanPlan } from "../commands/scan.js";
 import { verifyProject } from "../commands/verify.js";
+import { VERSION } from "../version.js";
 
-const MCP_PROTOCOL_VERSION = "2024-11-05";
-const SERVER_VERSION = "0.1.0";
+const SUPPORTED_PROTOCOL_VERSIONS = new Set(["2024-11-05", "2025-03-26", "2025-06-18"]);
+const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
 
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -183,13 +184,20 @@ export function handleMcpRequest(req: JsonRpcRequest): JsonRpcResponse | null {
   const id = req.id;
 
   if (req.method === "initialize") {
+    const requested =
+      req.params && typeof req.params.protocolVersion === "string"
+        ? req.params.protocolVersion
+        : "";
+    const negotiated = SUPPORTED_PROTOCOL_VERSIONS.has(requested)
+      ? requested
+      : DEFAULT_PROTOCOL_VERSION;
     return {
       jsonrpc: "2.0",
       id,
       result: {
-        protocolVersion: MCP_PROTOCOL_VERSION,
+        protocolVersion: negotiated,
         capabilities: { tools: {} },
-        serverInfo: { name: "bye-electron", version: SERVER_VERSION },
+        serverInfo: { name: "bye-electron", version: VERSION },
       },
     };
   }

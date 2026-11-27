@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { RecordingBundle } from "../record/types.js";
+import { toCrateName } from "../scaffold/tauri.js";
 import { analyzeProject } from "../scanner/analyze.js";
 import type { VerifyReport } from "../verify/types.js";
 import { renderBenchSvg } from "./card.js";
@@ -41,6 +42,10 @@ export interface BenchReport {
   cardPath: string | null;
 }
 
+function roundMetric(val: number): number {
+  return val < 10 ? Math.round(val * 100) / 100 : Math.round(val * 10) / 10;
+}
+
 function compareLowerIsBetter(
   electron: number | null,
   tauri: number | null,
@@ -54,23 +59,49 @@ function compareLowerIsBetter(
   return { electron, tauri, unit, deltaPercent, speedup };
 }
 
-function detectTauriReleaseSizeMb(rootDir: string): number | null {
+function detectTauriReleaseSizeMb(rootDir: string, appName: string): number | null {
   const releaseDir = resolve(rootDir, "src-tauri", "target", "release");
   if (!existsSync(releaseDir)) return null;
+
+  const crateName = toCrateName(appName);
+  const directCandidates = [
+    `${crateName}.exe`,
+    `${appName}.exe`,
+    crateName,
+    appName,
+  ];
+  for (const name of directCandidates) {
+    const p = join(releaseDir, name);
+    if (existsSync(p)) {
+      try {
+        const st = statSync(p);
+        if (st.isFile() && st.size > 0) {
+          return roundMetric(st.size / (1024 * 1024));
+        }
+      } catch {
+        // continue
+      }
+    }
+  }
+
+  // Fallback: scan release directory for largest non-build-script binary or installer
   try {
     const entries = readdirSync(releaseDir, { withFileTypes: true });
     let bestSize = 0;
     for (const entry of entries) {
       if (!entry.isFile()) continue;
-      if (
-        entry.name.endsWith(".exe") &&
-        !entry.name.startsWith("build-script")
-      ) {
+      if (entry.name.startsWith("build-script")) continue;
+      const isWinExe = entry.name.endsWith(".exe");
+      const isUnixBin =
+        process.platform !== "win32" &&
+        !entry.name.includes(".") &&
+        (statSync(join(releaseDir, entry.name)).mode & 0o111) !== 0;
+      if (isWinExe || isUnixBin) {
         const sz = statSync(join(releaseDir, entry.name)).size;
         if (sz > bestSize) bestSize = sz;
       }
     }
-    return bestSize > 0 ? Math.round((bestSize / (1024 * 1024)) * 10) / 10 : null;
+    return bestSize > 0 ? roundMetric(bestSize / (1024 * 1024)) : null;
   } catch {
     return null;
   }
@@ -108,7 +139,7 @@ export function runBench(options: BenchOptions): BenchReport {
   }
 
   let tauriRam: number | null = null;
-  let tauriSize: number | null = detectTauriReleaseSizeMb(rootDir);
+  let tauriSize: number | null = detectTauriReleaseSizeMb(rootDir, appName);
   let tauriLaunch: number | null = null;
 
   const tauriBasePath = resolve(byeDir, "tauri-baseline.json");
@@ -123,7 +154,6 @@ export function runBench(options: BenchOptions): BenchReport {
     }
   }
 
-  // Apply explicit CLI overrides
   if (typeof options.electronRamMb === "number") electronRam = options.electronRamMb;
   if (typeof options.electronSizeMb === "number") electronSize = options.electronSizeMb;
   if (typeof options.electronLaunchMs === "number") electronLaunch = options.electronLaunchMs;

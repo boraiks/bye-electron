@@ -50,6 +50,9 @@ test("scaffold generates valid Tauri v2 files, plugins, commands, and working fr
     assert.equal(icoBytes.readUInt16LE(0), 0);
     assert.equal(icoBytes.readUInt16LE(2), 1);
 
+    // Frontend shim must also be placed directly inside frontendDist when present
+    assert.equal(existsSync(join(dir, "src/renderer/electron-shim.js")), true);
+
     // Second run without --force must skip existing src-tauri files
     const second = scaffoldProject({ targetDir: dir });
     const skippedCargo = second.files.find((f) => f.relPath === "src-tauri/Cargo.toml");

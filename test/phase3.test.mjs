@@ -30,6 +30,9 @@ test("verify tracks Rust port progress from IN_PROGRESS -> VERIFIED and catches 
     // Before porting Rust stubs: 0/8 implemented -> IN_PROGRESS
     const initial = verifyProject({ targetDir: dir });
     assert.equal(initial.rustScaffoldPresent, true);
+    assert.equal(initial.configChecks.tauriConfValid, true);
+    assert.equal(initial.configChecks.capabilitiesValid, true);
+    assert.equal(initial.configChecks.shimWiredInHtml, false);
     assert.equal(initial.portProgress.totalCommands, 8);
     assert.equal(initial.portProgress.implementedCommands, 0);
     assert.equal(initial.verdict, "IN_PROGRESS");
@@ -193,7 +196,7 @@ test("setup installs agent skills and merges .mcp.json without clobbering existi
 test("mcp stdio server handles initialize, tools/list, and tools/call live", () => {
   const fixtureDir = resolve("fixtures/sample-notes");
   const requests = [
-    { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+    { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } },
     { jsonrpc: "2.0", method: "notifications/initialized" },
     { jsonrpc: "2.0", id: 2, method: "tools/list" },
     {
@@ -218,6 +221,7 @@ test("mcp stdio server handles initialize, tools/list, and tools/call live", () 
   // Notification produces no response -> exactly 3 responses
   assert.equal(responses.length, 3);
   assert.equal(responses[0].id, 1);
+  assert.equal(responses[0].result.protocolVersion, "2025-03-26");
   assert.equal(responses[0].result.serverInfo.name, "bye-electron");
 
   assert.equal(responses[1].id, 2);

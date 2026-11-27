@@ -5,11 +5,19 @@ description: Migrate an Electron desktop app to Tauri v2 piece by piece using de
 
 # bye-electron Workflow
 
-Always follow the verified migration loop strictly. Never rewrite the entire app in one shot.
+Always follow the verified migration loop strictly. Never rewrite an Electron app in one shot.
 
-1. Run `bye-electron scan .` first to inspect `main`, `preload`, `ipcMain`, `contextBridge`, Electron APIs, and native Node modules, and generate `.bye-electron/plan.json`.
-2. Run `bye-electron record .` against the working Electron app to capture golden IPC recordings and Electron baseline metrics (idle RAM, app size, cold launch).
-3. Run `bye-electron scaffold .` to create `src-tauri/` (Tauri v2), `capabilities/default.json`, and the frontend compatibility bridge (`window.electronAPI -> Tauri invoke()`).
-4. Port IPC channels one by one into `#[tauri::command]` handlers or official `tauri-plugin-*` crates.
-5. After every ported channel, run `bye-electron verify .` to confirm 100% parity against recorded IPC calls before moving to the next channel.
-6. Run `bye-electron bench .` once all channels pass to generate the Electron vs Tauri RAM, bundle size, and startup comparison card.
+## Available CLI Commands and MCP Tools
+- `bye-electron scan . --write` (`bye_electron_scan`) - Static Electron IPC, multiplexed sub-action, preload bridge, API, and readiness scan.
+- `bye-electron record . --cmd "npm start"` (`bye_electron_record`) - Capture golden IPC recordings (CJS + ESM) and Electron RAM/size/launch baseline.
+- `bye-electron scaffold .` (`bye_electron_scaffold`) - Generate `src-tauri/` (Tauri v2, plugins, capabilities, placeholder PNG/ICO icons, `commands.rs` stubs + `match action` dispatchers, `[profile.release]` size profile) and `electron-shim.js`.
+- `bye-electron verify . --cargo-check --strict` (`bye_electron_verify`) - Audit Rust command implementation progress, validate Tauri configs, replay golden IPC calls for JSON parity, and run `cargo check`.
+- `bye-electron bench . --card bench.svg` (`bye_electron_bench`) - Compare Electron vs Tauri v2 idle RAM, binary size, cold launch, and parity, exporting a shareable SVG card.
+
+## Step-by-Step Rules
+1. Run `scan` first and review `.bye-electron/plan.json` (especially any `HIGH` risks like `nodeIntegration: true` or `@electron/remote`).
+2. Run `record` on the working Electron app before editing code so golden `.bye-electron/recordings.json` exists.
+3. Run `scaffold` and wire `<script src="./electron-shim.js"></script>` into `index.html` before app scripts.
+4. Port IPC channels one by one in `src-tauri/src/commands.rs`, removing `UNIMPLEMENTED:` stubs incrementally.
+5. After every ported command (or sub-action batch), run `verify --cargo-check` until all commands are implemented and replay parity reaches 100% (`VERIFIED`).
+6. Build `cargo build --release` inside `src-tauri/` and run `bench --card bench.svg` to capture verified before/after numbers.
