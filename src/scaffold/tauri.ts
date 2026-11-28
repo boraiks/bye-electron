@@ -63,6 +63,10 @@ const PLUGIN_INIT_MAP: Record<string, { crateIdent: string; initExpr: string }> 
     crateIdent: "tauri_plugin_updater",
     initExpr: "tauri_plugin_updater::Builder::new().build()",
   },
+  "tauri-plugin-websocket": {
+    crateIdent: "tauri_plugin_websocket",
+    initExpr: "tauri_plugin_websocket::init()",
+  },
   "tauri-plugin-window-state": {
     crateIdent: "tauri_plugin_window_state",
     initExpr: "tauri_plugin_window_state::Builder::default().build()",
@@ -167,11 +171,23 @@ function buildTauriConf(
   identifier: string,
   frontendDist: string,
   plugins: string[],
-  devUrl?: string
+  devUrl?: string,
+  browserArgs?: string
 ): string {
   const build: Record<string, unknown> = { frontendDist };
   if (devUrl) {
     build.devUrl = devUrl;
+  }
+
+  const win: Record<string, unknown> = {
+    label: "main",
+    title: appName,
+    width: 1024,
+    height: 700,
+    resizable: true,
+  };
+  if (browserArgs) {
+    win.additionalBrowserArgs = browserArgs;
   }
 
   const conf: Record<string, unknown> = {
@@ -182,15 +198,7 @@ function buildTauriConf(
     build,
     app: {
       withGlobalTauri: true,
-      windows: [
-        {
-          label: "main",
-          title: appName,
-          width: 1024,
-          height: 700,
-          resizable: true,
-        },
-      ],
+      windows: [win],
       security: {
         csp: null,
       },
@@ -386,6 +394,19 @@ function buildLibRs(report: ScanReport, plugins: string[]): string {
     .map((p) => `        .plugin(${PLUGIN_INIT_MAP[p].initExpr})`)
     .join("\n");
 
+  const protocolCalls = (report.customSchemes ?? [])
+    .map(
+      (scheme) => `        .register_uri_scheme_protocol(${JSON.stringify(scheme)}, |_ctx, request| {
+            let uri = request.uri().to_string();
+            tauri::http::Response::builder()
+                .status(501)
+                .header("content-type", "text/plain; charset=utf-8")
+                .body(format!("TODO(bye-electron): port custom protocol '${scheme}://' handler for {}", uri).into_bytes())
+                .unwrap()
+        })`
+    )
+    .join("\n");
+
   const uniqueCmds: string[] = ["commands::bye_electron_health"];
   const seen = new Set<string>(["bye_electron_health"]);
   for (const ch of report.ipcChannels) {
@@ -399,7 +420,7 @@ function buildLibRs(report: ScanReport, plugins: string[]): string {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-${pluginCalls ? pluginCalls + "\n" : ""}        .invoke_handler(tauri::generate_handler![
+${pluginCalls ? pluginCalls + "\n" : ""}${protocolCalls ? protocolCalls + "\n" : ""}        .invoke_handler(tauri::generate_handler![
 ${uniqueCmds.map((c) => `            ${c},`).join("\n")}
         ])
         .run(tauri::generate_context!())
@@ -495,7 +516,15 @@ export function runScaffold(report: ScanReport, options: ScaffoldOptions): Scaff
     writeManagedFile(
       rootDir,
       "src-tauri/tauri.conf.json",
-      buildTauriConf(appName, version, identifier, frontendDist, plugins, options.devUrl),
+      buildTauriConf(
+        appName,
+        version,
+        identifier,
+        frontendDist,
+        plugins,
+        options.devUrl,
+        options.browserArgs
+      ),
       force,
       dryRun
     )

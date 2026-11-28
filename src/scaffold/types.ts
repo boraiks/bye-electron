@@ -5,6 +5,7 @@ export interface ScaffoldOptions {
   frontendDist?: string;
   devUrl?: string;
   toolchain?: string;
+  browserArgs?: string;
   noAutoPort?: boolean;
 }
 

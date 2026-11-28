@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { runScan } from "../dist/index.js";
+import { runScan, scaffoldProject } from "../dist/index.js";
 
 test("scanner extracts all IPC channels, bridge methods, APIs and Grade A on sample-notes", () => {
   const fixtureDir = resolve("fixtures/sample-notes");
@@ -157,6 +157,49 @@ contextBridge.exposeInMainWorld("electron", {
     );
     const reqCh = report.ipcChannels.find((c) => c.channel === "rendererReq");
     assert.deepEqual(reqCh?.subActions, ["openFile", "saveFile", "watchFile"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("scanner detects ws, custom protocol schemes, and WebContentsView, and scaffold wires them", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bye-electron-ws-proto-"));
+  try {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "ws-proto-app",
+        main: "main.js",
+        dependencies: { ws: "^8.18.0" },
+        devDependencies: { electron: "^33.0.0" },
+      })
+    );
+    writeFileSync(
+      join(dir, "main.js"),
+      `
+const { protocol, WebContentsView, ipcMain } = require("electron");
+protocol.registerSchemesAsPrivileged([{ scheme: "media" }]);
+protocol.handle("myapp", () => new Response("ok"));
+const view = new WebContentsView({});
+ipcMain.handle("ping", () => "pong");
+`
+    );
+
+    const report = runScan(dir);
+    assert.ok(report.recommendedPlugins.includes("tauri-plugin-websocket"));
+    assert.ok(report.recommendedCapabilities.includes("websocket:default"));
+    assert.deepEqual(report.customSchemes, ["media", "myapp"]);
+    assert.ok(report.apiMappings.some((m) => m.api === "electron.BrowserView"));
+    assert.ok(report.apiMappings.some((m) => m.api === "pkg:ws"));
+
+    // Verify scaffold wires tauri-plugin-websocket, register_uri_scheme_protocol, and optional browserArgs
+    scaffoldProject({ targetDir: dir, browserArgs: "--disable-background-networking" });
+    const libRs = readFileSync(join(dir, "src-tauri", "src", "lib.rs"), "utf8");
+    assert.match(libRs, /tauri_plugin_websocket::init\(\)/);
+    assert.match(libRs, /\.register_uri_scheme_protocol\("media"/);
+    assert.match(libRs, /\.register_uri_scheme_protocol\("myapp"/);
+    const conf = JSON.parse(readFileSync(join(dir, "src-tauri", "tauri.conf.json"), "utf8"));
+    assert.equal(conf.app.windows[0].additionalBrowserArgs, "--disable-background-networking");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

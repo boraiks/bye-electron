@@ -45,6 +45,7 @@ Options:
   --frontend-dist <dir>     Override Tauri frontendDist path
   --dev-url <url>           Set Tauri devUrl (e.g. http://localhost:5173)
   --toolchain <name>        Pin Rust toolchain in rust-toolchain.toml (default: stable)
+  --browser-args <flags>    Set optional WebView2 additionalBrowserArgs in tauri.conf.json
   --no-autoport             Disable deterministic Rust auto-porting during scaffold
   --cmd <command>           Launch command to execute under IPC recorder
   --timeout <ms>            Auto-exit recorded Electron app after <ms> milliseconds
@@ -72,6 +73,7 @@ const VALUE_FLAGS = new Set([
   "--frontend-dist",
   "--dev-url",
   "--toolchain",
+  "--browser-args",
   "--cmd",
   "--timeout",
   "--candidate",
@@ -193,6 +195,7 @@ function main(argv: string[]): number {
         frontendDist: getFlagValue(rest, "--frontend-dist"),
         devUrl: getFlagValue(rest, "--dev-url"),
         toolchain: getFlagValue(rest, "--toolchain"),
+        browserArgs: getFlagValue(rest, "--browser-args"),
         noAutoPort: rest.includes("--no-autoport"),
       });
       if (asJson) {

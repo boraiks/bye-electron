@@ -150,12 +150,23 @@ const ELECTRON_API_RULES: ApiRule[] = [
     api: "electron.protocol",
     category: "electron",
     hint: "protocol.",
-    pattern: /\bprotocol\.(handle|registerFileProtocol|registerBufferProtocol|registerSchemesAsPrivileged)/g,
+    pattern: /\bprotocol\.(handle|registerFileProtocol|registerBufferProtocol|registerStringProtocol|registerStreamProtocol|registerSchemesAsPrivileged)/g,
     tauriTarget: "tauri::Builder::register_uri_scheme_protocol",
     tauriPlugin: null,
     capabilities: [],
+    difficulty: "medium",
+    note: "Scaffold generates register_uri_scheme_protocol handlers in src-tauri/src/lib.rs.",
+  },
+  {
+    api: "electron.BrowserView",
+    category: "electron",
+    hint: "View",
+    pattern: /\bnew\s+(?:BrowserView|WebContentsView)\s*\(/g,
+    tauriTarget: "tauri::webview::WebviewBuilder (multi-webview)",
+    tauriPlugin: null,
+    capabilities: ["core:webview:default"],
     difficulty: "hard",
-    note: "Custom protocol handlers require manual porting to Tauri URI scheme protocols.",
+    note: "Multi-webview embedding maps to Tauri v2 Window::add_child with Cargo feature 'unstable'.",
   },
 ];
 
@@ -317,6 +328,38 @@ const PACKAGE_RULES: PackageRule[] = [
     isHardNativeAddon: true,
   },
   {
+    pkg: "ws",
+    tauriTarget: "tauri-plugin-websocket / tokio-tungstenite",
+    tauriPlugin: "tauri-plugin-websocket",
+    capabilities: ["websocket:default"],
+    difficulty: "easy",
+    note: "Use tauri-plugin-websocket (or native WebView WebSocket) for clients, tokio-tungstenite for local WS servers.",
+  },
+  {
+    pkg: "socket.io-client",
+    tauriTarget: "tauri-plugin-websocket / native WebSocket",
+    tauriPlugin: "tauri-plugin-websocket",
+    capabilities: ["websocket:default"],
+    difficulty: "easy",
+    note: "Runs in WebView directly or via tauri-plugin-websocket when custom headers/TLS are needed.",
+  },
+  {
+    pkg: "socket.io",
+    tauriTarget: "Rust tokio-tungstenite / axum ws + tauri-plugin-websocket",
+    tauriPlugin: "tauri-plugin-websocket",
+    capabilities: ["websocket:default"],
+    difficulty: "medium",
+    note: "Port main-process WebSocket server to Rust tokio-tungstenite or axum::extract::ws.",
+  },
+  {
+    pkg: "reconnecting-websocket",
+    tauriTarget: "tauri-plugin-websocket / native WebSocket",
+    tauriPlugin: "tauri-plugin-websocket",
+    capabilities: ["websocket:default"],
+    difficulty: "easy",
+    note: "Works directly in WebView or through tauri-plugin-websocket.",
+  },
+  {
     pkg: "serialport",
     tauriTarget: "Rust `serialport` crate",
     tauriPlugin: null,
@@ -388,9 +431,34 @@ function classifySessionUsage(files: ScannedFile[]): ApiMapping | null {
   return null;
 }
 
+const STANDARD_SCHEMES = new Set(["http", "https", "file", "data", "blob", "ws", "wss", "mailto", "tel"]);
+
+function extractCustomSchemes(files: ScannedFile[]): string[] {
+  const schemes = new Set<string>();
+  const directRe =
+    /\bprotocol\.(?:handle|registerFileProtocol|registerBufferProtocol|registerStringProtocol|registerStreamProtocol|registerHttpProtocol)\s*\(\s*(['"`])([a-zA-Z][a-zA-Z0-9+.-]*)\1/g;
+  const privilegedRe = /\bscheme\s*:\s*(['"`])([a-zA-Z][a-zA-Z0-9+.-]*)\1/g;
+
+  for (const file of files) {
+    if (!file.content.includes("protocol.")) continue;
+    for (const m of file.content.matchAll(directRe)) {
+      const s = m[2].toLowerCase();
+      if (!STANDARD_SCHEMES.has(s)) schemes.add(s);
+    }
+    if (file.content.includes("registerSchemesAsPrivileged")) {
+      for (const m of file.content.matchAll(privilegedRe)) {
+        const s = m[2].toLowerCase();
+        if (!STANDARD_SCHEMES.has(s)) schemes.add(s);
+      }
+    }
+  }
+  return [...schemes].sort();
+}
+
 export interface ApiScanResult {
   mappings: ApiMapping[];
   hardNativePackages: string[];
+  customSchemes: string[];
 }
 
 export function scanApisAndPackages(
@@ -399,6 +467,7 @@ export function scanApisAndPackages(
 ): ApiScanResult {
   const mappings: ApiMapping[] = [];
   const hardNativePackages: string[] = [];
+  const customSchemes = extractCustomSchemes(files);
 
   for (const rule of [...ELECTRON_API_RULES, ...NODE_BUILTIN_RULES]) {
     const locations: SourceLocation[] = [];
@@ -450,5 +519,5 @@ export function scanApisAndPackages(
     }
   }
 
-  return { mappings, hardNativePackages };
+  return { mappings, hardNativePackages, customSchemes };
 }

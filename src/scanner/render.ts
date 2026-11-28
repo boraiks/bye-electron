@@ -82,6 +82,11 @@ export function renderScanReport(report: ScanReport, planPath: string | null): s
   lines.push(`Required Capabilities (${report.recommendedCapabilities.length})`);
   lines.push(`  ${report.recommendedCapabilities.join(", ")}`);
 
+  if (report.customSchemes && report.customSchemes.length > 0) {
+    lines.push(`Custom Schemes (${report.customSchemes.length})`);
+    lines.push(`  ${report.customSchemes.join(", ")} -> tauri::Builder::register_uri_scheme_protocol`);
+  }
+
   if (report.risks.length > 0) {
     lines.push("");
     lines.push(`Risks & Blockers (${report.risks.length})`);

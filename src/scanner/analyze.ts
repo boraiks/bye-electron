@@ -355,6 +355,7 @@ export function analyzeProject(targetDir: string): ScanReport {
     dynamicIpcWarnings: ipc.dynamicWarnings,
     bridgeBindings: ipc.bridgeBindings,
     apiMappings: apiScan.mappings,
+    customSchemes: apiScan.customSchemes,
     recommendedPlugins: [...plugins].sort(),
     recommendedCapabilities: [...capabilities].sort(),
     risks,

@@ -84,6 +84,7 @@ export interface ScanReport {
   dynamicIpcWarnings: SourceLocation[];
   bridgeBindings: BridgeBinding[];
   apiMappings: ApiMapping[];
+  customSchemes: string[];
   recommendedPlugins: string[];
   recommendedCapabilities: string[];
   risks: RiskFinding[];
