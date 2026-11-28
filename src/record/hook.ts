@@ -264,7 +264,7 @@ Module._load = function patchedLoad(request, parent, isMain) {
   if (
     request === "electron" ||
     (typeof request === "string" &&
-      /[\\/]node_modules[\\/]electron[\\/]index\.c?js$/i.test(request))
+      /[\\\\/]node_modules[\\\\/]electron[\\\\/]index\\.c?js$/i.test(request))
   ) {
     return wrapElectronModule(loaded);
   }
@@ -275,7 +275,7 @@ const origCompile = Module.prototype._compile;
 Module.prototype._compile = function patchedCompile(content, filename) {
   if (
     typeof filename === "string" &&
-    /[\\/]node_modules[\\/]electron[\\/]index\.c?js$/i.test(filename)
+    /[\\\\/]node_modules[\\\\/]electron[\\\\/]index\\.c?js$/i.test(filename)
   ) {
     const suffix = "\\n;try{require(" + JSON.stringify(__filename) + ").wrapElectronModule(module.exports);}catch(_){}\\n";
     return origCompile.call(this, String(content) + suffix, filename);
