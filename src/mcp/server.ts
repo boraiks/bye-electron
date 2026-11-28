@@ -52,6 +52,10 @@ const TOOL_DEFINITIONS = [
         dryRun: { type: "boolean", description: "Preview without writing files." },
         frontendDist: { type: "string", description: "Override Tauri frontendDist path." },
         devUrl: { type: "string", description: "Optional Tauri devUrl." },
+        noAutoPort: {
+          type: "boolean",
+          description: "Disable deterministic Rust auto-porting of standard Electron handlers.",
+        },
       },
       required: ["targetDir"],
     },
@@ -105,6 +109,11 @@ const TOOL_DEFINITIONS = [
       type: "object",
       properties: {
         targetDir: { type: "string", description: "Path to project directory." },
+        run: {
+          type: "boolean",
+          description: "Launch Electron and Tauri binaries to measure live OS process-tree RAM and cold launch.",
+        },
+        trials: { type: "number", description: "Number of live runs per runtime (default: 3)." },
         cardPath: { type: "string", description: "Optional output path for SVG benchmark card." },
         electronRamMb: { type: "number" },
         electronSizeMb: { type: "number" },
@@ -137,6 +146,7 @@ function callTool(name: string, args: Record<string, unknown>): unknown {
         frontendDist:
           typeof args.frontendDist === "string" ? args.frontendDist : undefined,
         devUrl: typeof args.devUrl === "string" ? args.devUrl : undefined,
+        noAutoPort: Boolean(args.noAutoPort),
       });
     case "bye_electron_record":
       return recordProject({
@@ -157,6 +167,8 @@ function callTool(name: string, args: Record<string, unknown>): unknown {
     case "bye_electron_bench":
       return benchProject({
         targetDir,
+        run: Boolean(args.run),
+        trials: typeof args.trials === "number" ? args.trials : undefined,
         cardPath: typeof args.cardPath === "string" ? args.cardPath : undefined,
         electronRamMb:
           typeof args.electronRamMb === "number" ? args.electronRamMb : undefined,

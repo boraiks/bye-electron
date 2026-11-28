@@ -45,6 +45,7 @@ Options:
   --frontend-dist <dir>     Override Tauri frontendDist path
   --dev-url <url>           Set Tauri devUrl (e.g. http://localhost:5173)
   --toolchain <name>        Pin Rust toolchain in rust-toolchain.toml (default: stable)
+  --no-autoport             Disable deterministic Rust auto-porting during scaffold
   --cmd <command>           Launch command to execute under IPC recorder
   --timeout <ms>            Auto-exit recorded Electron app after <ms> milliseconds
   --candidate <file>        Path to Tauri replay results JSON/JSONL for verify
@@ -52,6 +53,11 @@ Options:
   --ignore-keys <a,b>       Comma-separated JSON keys to ignore during verify
   --cargo-check             Run cargo check on src-tauri/Cargo.toml during verify
   --strict                  Exit with code 2 unless verify verdict is VERIFIED
+  --run                     Launch Electron & Tauri binaries to measure live RAM/launch
+  --trials <n>              Number of trials per runtime for bench --run (default: 3)
+  --settle-ms <ms>          Idle settle delay before sampling RAM in bench --run (default: 4500)
+  --electron-bin <path>     Override Electron executable path for bench --run
+  --tauri-bin <path>        Override compiled Tauri binary path for bench --run
   --card <file.svg>         Export shareable SVG benchmark card during bench
   --ram-label <label>       Label for RAM row on benchmark card (default: Idle RAM)
   --electron-ram <MB>       Override Electron idle RAM in MB for bench
@@ -71,6 +77,10 @@ const VALUE_FLAGS = new Set([
   "--candidate",
   "--runner",
   "--ignore-keys",
+  "--trials",
+  "--settle-ms",
+  "--electron-bin",
+  "--tauri-bin",
   "--card",
   "--ram-label",
   "--electron-ram",
@@ -177,6 +187,7 @@ function main(argv: string[]): number {
         frontendDist: getFlagValue(rest, "--frontend-dist"),
         devUrl: getFlagValue(rest, "--dev-url"),
         toolchain: getFlagValue(rest, "--toolchain"),
+        noAutoPort: rest.includes("--no-autoport"),
       });
       if (asJson) {
         process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -238,6 +249,11 @@ function main(argv: string[]): number {
       targetDir: target,
       cardPath: getFlagValue(rest, "--card"),
       ramLabel: getFlagValue(rest, "--ram-label"),
+      run: rest.includes("--run"),
+      trials: getNumberFlag(rest, "--trials"),
+      settleMs: getNumberFlag(rest, "--settle-ms"),
+      electronBin: getFlagValue(rest, "--electron-bin"),
+      tauriBin: getFlagValue(rest, "--tauri-bin"),
       electronRamMb: getNumberFlag(rest, "--electron-ram"),
       electronSizeMb: getNumberFlag(rest, "--electron-size"),
       electronLaunchMs: getNumberFlag(rest, "--electron-launch"),

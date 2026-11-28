@@ -14,8 +14,13 @@ export function toRustCommandName(channel: string): string {
 
 function stripLineAndBlockComments(source: string): string {
   return source.replace(
-    /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
-    (match) => match.replace(/[^\n]/g, " ")
+    /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+    (match) => {
+      if (match.startsWith("//") || match.startsWith("/*")) {
+        return match.replace(/[^\n]/g, " ");
+      }
+      return match;
+    }
   );
 }
 

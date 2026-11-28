@@ -103,6 +103,7 @@ function extractRustFnBody(source: string, fnName: string): string | null {
 
 function auditRustPort(rootDir: string, plan: ScanReport): {
   rustScaffoldPresent: boolean;
+  unsafeBlockCount: number;
   commands: CommandAuditItem[];
 } {
   const commandsPath = resolve(rootDir, "src-tauri", "src", "commands.rs");
@@ -114,6 +115,7 @@ function auditRustPort(rootDir: string, plan: ScanReport): {
   const libSrc = existsSync(libPath) ? readFileSync(libPath, "utf8") : "";
   const mainSrc = existsSync(mainPath) ? readFileSync(mainPath, "utf8") : "";
   const combinedRust = `${commandsSrc}\n${libSrc}\n${mainSrc}`;
+  const unsafeBlockCount = (combinedRust.match(/\bunsafe\s*\{/g) ?? []).length;
 
   const handlerMatch = combinedRust.match(/generate_handler!\s*\[([\s\S]*?)\]/);
   const handlerBlock = handlerMatch ? handlerMatch[1] : "";
@@ -141,7 +143,14 @@ function auditRustPort(rootDir: string, plan: ScanReport): {
 
     const hasTopLevelStub =
       body === null ||
-      /\bUNIMPLEMENTED:|\btodo!\s*\(|\bunimplemented!\s*\(/.test(body);
+      /\bUNIMPLEMENTED:|\btodo!\s*\(|\bunimplemented!\s*\(|\bpanic!\s*\(\s*"[^"]*(?:not implemented|todo)/i.test(
+        body
+      );
+
+    const autoPortRe = new RegExp(
+      `//\\s*auto-ported by bye-electron[^\\n]*\\n(?:#\\[tauri::command\\]\\s*\\n)?(?:pub\\s+)?(?:async\\s+)?fn\\s+${escapeRe(ch.rustCommand)}\\s*\\(`
+    );
+    const autoPorted = autoPortRe.test(combinedRust);
 
     const implemented =
       definedInRust &&
@@ -155,11 +164,12 @@ function auditRustPort(rootDir: string, plan: ScanReport): {
       definedInRust,
       registeredInHandler,
       implemented,
+      autoPorted,
       unimplementedSubActions,
     });
   }
 
-  return { rustScaffoldPresent, commands: items };
+  return { rustScaffoldPresent, unsafeBlockCount, commands: items };
 }
 
 function escapeRe(s: string): string {
@@ -205,6 +215,7 @@ export function runVerify(options: VerifyOptions): VerifyReport {
   const definedCommands = audit.commands.filter((c) => c.definedInRust).length;
   const registeredCommands = audit.commands.filter((c) => c.registeredInHandler).length;
   const implementedCommands = audit.commands.filter((c) => c.implemented).length;
+  const autoPortedCommands = audit.commands.filter((c) => c.autoPorted).length;
   const percentImplemented =
     totalCommands === 0 ? 100 : Math.round((implementedCommands / totalCommands) * 1000) / 10;
 
@@ -444,6 +455,8 @@ function runConfigChecks(srcTauriDir: string): VerifyReport["configChecks"] {
       definedCommands,
       registeredCommands,
       implementedCommands,
+      autoPortedCommands,
+      unsafeBlockCount: audit.unsafeBlockCount,
       percentImplemented,
       commands: audit.commands,
     },

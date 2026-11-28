@@ -152,7 +152,7 @@ contextBridge.exposeInMainWorld("process", {
     assert.deepEqual(tauriConf.plugins?.updater, { pubkey: "", endpoints: [] });
 
     const commandsRs = readFileSync(join(dir, "src-tauri/src/commands.rs"), "utf8");
-    assert.match(commandsRs, /match action \{/);
+    assert.match(commandsRs, /match action(\.as_str\(\))? \{/);
     assert.match(commandsRs, /"openFile" =>/);
     assert.match(commandsRs, /"saveFile" =>/);
 

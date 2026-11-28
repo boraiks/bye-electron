@@ -23,6 +23,9 @@ export function renderBenchReport(report: BenchReport): string {
   lines.push(`  ${"Metric".padEnd(23)} | ${"Electron".padEnd(14)} | ${"Tauri v2".padEnd(14)} | Change`);
   lines.push("-".repeat(80));
   lines.push(fmtRow(report.ramLabel || "Idle RAM", report.idleRam, false));
+  if (report.fullTreeRam.electron !== null || report.fullTreeRam.tauri !== null) {
+    lines.push(fmtRow("Full Tree RAM", report.fullTreeRam, false));
+  }
   lines.push(fmtRow("App Size", report.appSize, false));
   lines.push(fmtRow("Cold Launch", report.coldLaunch, true));
   lines.push("-".repeat(80));
@@ -40,7 +43,7 @@ export function renderBenchReport(report: BenchReport): string {
   } else {
     lines.push("Tip          : pass --card bench.svg to export a shareable benchmark card");
   }
-  lines.push("=".repeat(72));
+  lines.push("=".repeat(80));
   return lines.join("\n") + "\n";
 }
 

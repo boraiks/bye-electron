@@ -14,9 +14,13 @@ export function renderVerifyReport(report: VerifyReport): string {
   lines.push("=".repeat(64));
   lines.push(`App          : ${report.appName}`);
   lines.push(`Scaffold     : ${report.rustScaffoldPresent ? "src-tauri/ found" : "missing (run bye-electron scaffold)"}`);
+  const autoNote = p.autoPortedCommands > 0 ? ` (${p.autoPortedCommands} auto-ported)` : "";
   lines.push(
-    `Ported IPC   : ${p.implementedCommands}/${p.totalCommands} (${p.percentImplemented}%) implemented | ${p.registeredCommands}/${p.totalCommands} registered`
+    `Ported IPC   : ${p.implementedCommands}/${p.totalCommands} (${p.percentImplemented}%) implemented${autoNote} | ${p.registeredCommands}/${p.totalCommands} registered`
   );
+  if (p.unsafeBlockCount > 0) {
+    lines.push(`Safety Audit : ${p.unsafeBlockCount} unsafe block(s) found in src-tauri/src/`);
+  }
 
   if (r.hasRecordings) {
     if (r.hasCandidateResults) {

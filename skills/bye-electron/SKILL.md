@@ -10,9 +10,9 @@ Always follow the verified migration loop strictly. Never rewrite an Electron ap
 ## Available CLI Commands and MCP Tools
 - `bye-electron scan . --write` (`bye_electron_scan`) - Static Electron IPC, multiplexed sub-action, preload bridge, API, and readiness scan.
 - `bye-electron record . --cmd "npm start"` (`bye_electron_record`) - Capture golden IPC recordings (CJS + ESM) and Electron RAM/size/launch baseline.
-- `bye-electron scaffold .` (`bye_electron_scaffold`) - Generate `src-tauri/` (Tauri v2, plugins, capabilities, placeholder PNG/ICO icons, `commands.rs` stubs + `match action` dispatchers, `[profile.release]` size profile) and `electron-shim.js`.
-- `bye-electron verify . --cargo-check --strict` (`bye_electron_verify`) - Audit Rust command implementation progress, validate Tauri configs, replay golden IPC calls for JSON parity, and run `cargo check`.
-- `bye-electron bench . --card bench.svg` (`bye_electron_bench`) - Compare Electron vs Tauri v2 idle RAM, binary size, cold launch, and parity, exporting a shareable SVG card.
+- `bye-electron scaffold .` (`bye_electron_scaffold`) - Generate `src-tauri/` (Tauri v2, plugins, capabilities, placeholder PNG/ICO icons, `[profile.release]` size profile), deterministically auto-port standard Electron handlers (`shell.openExternal`, `clipboard`, `app.getPath`/`quit`, window controls, `path.dirname`) to Rust, leave custom handlers as `UNIMPLEMENTED` stubs, and write `electron-shim.js`.
+- `bye-electron verify . --cargo-check --strict` (`bye_electron_verify`) - Audit Rust command implementation progress (rejecting `UNIMPLEMENTED`, `todo!()`, `unimplemented!()`, and `panic!("not implemented")` stubs, plus counting `unsafe` blocks), validate Tauri configs, replay golden IPC calls for JSON parity, and run `cargo check`.
+- `bye-electron bench . --run --card bench.svg` (`bye_electron_bench`) - Launch Electron and the compiled Tauri v2 binary across multiple trials to measure real OS process-tree RAM (including WebView children), binary size, and cold launch medians, exporting an SVG card.
 
 ## Step-by-Step Rules
 1. Run `scan` first and review `.bye-electron/plan.json` (especially any `HIGH` risks like `nodeIntegration: true` or `@electron/remote`).

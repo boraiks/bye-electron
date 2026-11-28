@@ -27,14 +27,16 @@ test("verify tracks Rust port progress from IN_PROGRESS -> VERIFIED and catches 
     cpSync(resolve("fixtures/sample-notes"), dir, { recursive: true });
     scaffoldProject({ targetDir: dir });
 
-    // Before porting Rust stubs: 0/8 implemented -> IN_PROGRESS
+    // Before manually porting remaining domain stubs: 2/8 standard handlers auto-ported -> IN_PROGRESS
     const initial = verifyProject({ targetDir: dir });
     assert.equal(initial.rustScaffoldPresent, true);
     assert.equal(initial.configChecks.tauriConfValid, true);
     assert.equal(initial.configChecks.capabilitiesValid, true);
     assert.equal(initial.configChecks.shimWiredInHtml, false);
     assert.equal(initial.portProgress.totalCommands, 8);
-    assert.equal(initial.portProgress.implementedCommands, 0);
+    assert.equal(initial.portProgress.implementedCommands, 2);
+    assert.equal(initial.portProgress.autoPortedCommands, 2);
+    assert.equal(initial.portProgress.unsafeBlockCount, 0);
     assert.equal(initial.verdict, "IN_PROGRESS");
 
     // Simulate all 8 Rust commands ported cleanly (removing UNIMPLEMENTED stubs)

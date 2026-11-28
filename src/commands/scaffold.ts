@@ -21,6 +21,16 @@ export function renderScaffoldResult(result: ScaffoldResult): string {
   lines.push(`Target       : ${result.targetDir}`);
   lines.push(`Plugins (${result.plugins.length}) : ${result.plugins.join(", ") || "(core only)"}`);
   lines.push(`Commands (${result.ipcCommands.length}): ${result.ipcCommands.slice(0, 8).join(", ")}${result.ipcCommands.length > 8 ? ", ..." : ""}`);
+  if (result.autoPortedCommands.length > 0 || result.autoPortedSubActions > 0) {
+    const parts: string[] = [];
+    if (result.autoPortedCommands.length > 0) {
+      parts.push(`${result.autoPortedCommands.length} command(s)`);
+    }
+    if (result.autoPortedSubActions > 0) {
+      parts.push(`${result.autoPortedSubActions} sub-action(s)`);
+    }
+    lines.push(`Auto-ported  : ${parts.join(" + ")} lowered deterministically to Rust`);
+  }
   lines.push(`Bridge       : ${result.bridgeNamespaces.map((n) => `window.${n}`).join(", ") || "(none)"}`);
   lines.push("-".repeat(64));
   for (const f of result.files) {

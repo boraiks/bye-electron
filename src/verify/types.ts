@@ -10,6 +10,7 @@ export interface CommandAuditItem {
   definedInRust: boolean;
   registeredInHandler: boolean;
   implemented: boolean;
+  autoPorted: boolean;
   unimplementedSubActions: string[];
 }
 
@@ -43,6 +44,8 @@ export interface VerifyReport {
     definedCommands: number;
     registeredCommands: number;
     implementedCommands: number;
+    autoPortedCommands: number;
+    unsafeBlockCount: number;
     percentImplemented: number;
     commands: CommandAuditItem[];
   };

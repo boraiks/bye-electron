@@ -5,6 +5,7 @@ export interface ScaffoldOptions {
   frontendDist?: string;
   devUrl?: string;
   toolchain?: string;
+  noAutoPort?: boolean;
 }
 
 export interface GeneratedFile {
@@ -21,6 +22,8 @@ export interface ScaffoldResult {
   plugins: string[];
   capabilities: string[];
   ipcCommands: string[];
+  autoPortedCommands: string[];
+  autoPortedSubActions: number;
   bridgeNamespaces: string[];
   files: GeneratedFile[];
 }
