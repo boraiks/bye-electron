@@ -1,76 +1,74 @@
 <p align="center">
-  <img src="./assets/bye-electron-banner.png" alt="bye-electron" width="100%" />
+  <img src="./assets/banner.png" width="760" alt="bye-electron">
 </p>
 
 <p align="center">
-  <strong>Eject Electron. Migrate desktop apps to Tauri v2 piece by piece - zero LLM API keys, zero runtime dependencies, verified IPC parity.</strong>
+<a href="https://github.com/boraiks/bye-electron/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/boraiks/bye-electron/ci.yml?branch=main&style=flat&colorA=111111&colorB=333333&label=ci" alt="CI status"></a>
+<a href="https://github.com/boraiks/bye-electron/stargazers"><img src="https://img.shields.io/github/stars/boraiks/bye-electron?style=flat&colorA=111111&colorB=333333&label=stars" alt="GitHub stars"></a>
+<img src="https://img.shields.io/badge/deps-0-333333?style=flat&colorA=111111&colorB=333333" alt="Zero runtime dependencies">
+<img src="https://img.shields.io/badge/target-Tauri%20v2-333333?style=flat&colorA=111111&colorB=333333" alt="Tauri v2">
+<a href="#license"><img src="https://img.shields.io/badge/license-MIT-333333?style=flat&colorA=111111&colorB=333333" alt="MIT license"></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/runtime%20deps-0-10b981?style=flat-square" alt="Zero Runtime Dependencies" />
-  <img src="https://img.shields.io/badge/target-Tauri%20v2-24c8db?style=flat-square" alt="Tauri v2" />
-  <img src="https://img.shields.io/badge/MCP-stdio%20JSON--RPC%202.0-f59e0b?style=flat-square" alt="MCP Server" />
-  <img src="https://img.shields.io/badge/node-%3E%3D18-339933?style=flat-square" alt="Node >= 18" />
-  <img src="https://img.shields.io/badge/license-MIT-64748b?style=flat-square" alt="MIT License" />
+Migrate Electron desktop apps to Tauri v2, and verify IPC behavior still matches.
 </p>
 
-<p align="center">
-  <a href="#quickstart">Quickstart</a> &middot;
-  <a href="#real-migration-drawio-desktop">Live Proof (draw.io)</a> &middot;
-  <a href="#use-with-coding-agents">Claude Code / Codex / Cursor</a> &middot;
-  <a href="#commands">Commands</a>
-</p>
+## Quick start
 
+Paste this into your coding agent inside an Electron repository:
 
-<p align="center">
-  <img src="./assets/drawio-launch.gif" alt="draw.io Desktop Electron 44 vs Tauri v2 Cold Launch Race" width="100%" />
-</p>
-
----
-
-## Quickstart
-
-Run directly inside any Electron repo - no install, no API key:
-
-```bash
-npx bye-electron scan . --write
-npx bye-electron record . --cmd "npm start" --timeout 12000
-npx bye-electron scaffold .
-# Port handlers in src-tauri/src/commands.rs (manually or with your coding agent)
-npx bye-electron verify . --cargo-check --strict
-npx bye-electron bench . --card bench.svg
+```text
+Run npx bye-electron setup, then run bye-electron scan . --write, record golden Electron IPC traffic, scaffold src-tauri/, and port each command in src-tauri/src/commands.rs until bye-electron verify . --cargo-check --strict passes.
 ```
 
+Or run it directly yourself:
+
+```sh
+npx bye-electron scan . --write     # static IPC, preload, API, and risk report
+npx bye-electron setup              # installs SKILL.md and .mcp.json for coding agents
+```
+
+> [!TIP]
+> **Agents:** read [`skills/bye-electron/SKILL.md`](./skills/bye-electron/SKILL.md) for the migration sequence, command flags, and verification loop.
+
+## How it works
+
 <p align="center">
-  <img src="./assets/cli-workflow.gif" alt="bye-electron CLI workflow on drawio-desktop" width="840" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/how-it-works-dark.svg">
+    <img src="./assets/how-it-works-light.svg" width="880" alt="bye-electron pipeline: scan, record, scaffold, port, verify gate loop, and bench">
+  </picture>
 </p>
 
----
+**What counts as done.** Behavior and compilation, not guesswork. `record` runs the existing Electron app with `NODE_OPTIONS` hooks (`--require` for CommonJS, plus `--import` for ESM) and saves live IPC calls and process baselines to `.bye-electron/recordings.json`. A port is done when `verify --cargo-check --strict` returns `VERIFIED`: every scanned command is implemented with no remaining `UNIMPLEMENTED` stubs, registered in `tauri::generate_handler!`, `tauri.conf.json` and `capabilities/default.json` validate, recorded IPC cases match under deep JSON diff, and `cargo check` passes.
 
-## Real Migration: `draw.io Desktop`
+**Report or migrate, you pick.** `scan` never executes your app or requires any LLM API key. It parses main, preload, and renderer files to extract `ipcMain`/`ipcRenderer` channels, `contextBridge` namespaces, multiplexed `switch (args.action)` sub-actions, Electron API to Tauri v2 plugin mappings, required capabilities, and migration blockers. `scaffold` generates a compiling `src-tauri/` v2 workspace (with a size-optimized `[profile.release]`, placeholder PNG/ICO icons, and plugin configs) without overwriting existing files unless `--force` is passed.
 
-Tested end to end on real [`jgraph/drawio-desktop`](https://github.com/jgraph/drawio-desktop) v32.7.4 (Electron `^44.9.3`, 4,247-line ESM main process, 28 IPC channels including a 24-action `rendererReq` router, and 2,748 webapp assets).
+**Bridge without breaking Electron.** `scaffold` writes `electron-shim.js` into `.bye-electron/bridge/` and your detected `frontendDist`. The shim is a no-op under Electron and activates only when `window.__TAURI__` is present. It supports both Promise-based and callback-style preload APIs (`api.request(msg, onOk, onErr)`), `listenOnce`, and strips non-serializable function properties from payload objects before calling `window.__TAURI__.core.invoke`.
 
-<p align="center">
-  <img src="./assets/bench-bars.gif" alt="draw.io Desktop Electron 44 vs Tauri v2 Benchmark" width="760" />
-</p>
+**Scope.** Standard Electron desktop apps built around `ipcMain`/`ipcRenderer`, `contextBridge`, dialogs, filesystem I/O, clipboard, shell opener, `electron-store`, logging, menus, and window controls map cleanly. Apps relying heavily on multi-webview `BrowserView`/`WebContentsView` layouts, custom Chromium `protocol.handle` streaming pipelines, or native C++ N-API (`.node`) addons require manual redesign; `scan` flags these upfront.
 
-All numbers are **real 3-run medians** on Windows 11 x64 (`cargo build --release` with LTO + `opt-level = "s"` + `strip = true`):
+**Agents.** `bye-electron setup` installs `SKILL.md` into `.claude/skills/` and `.agents/skills/` and merges the stdio MCP server into `.mcp.json` without clobbering existing entries (pass `--global` for user-level installation). Any MCP client can also run `bye-electron mcp` directly over stdio JSON-RPC 2.0.
+
+## Benchmark: `draw.io Desktop`
+
+Tested end to end against [`jgraph/drawio-desktop`](https://github.com/jgraph/drawio-desktop) v32.7.4 (Electron `^44.9.3`, 4,247-line ESM `src/main/electron.js`, 28 IPC channels including a 24-action `rendererReq` router, and 2,748 webapp files).
+
+Measurements are 3-run medians on Windows 11 x64 (`Win32_Process` full process tree at t+6s idle, release binary built with `lto = true`, `opt-level = "s"`, `strip = true`, `panic = "abort"`):
 
 | Metric | Electron 44 (`draw.io` 32.7.4) | Tauri v2 (`draw_io.exe`) | Change |
 | :--- | :--- | :--- | :--- |
-| **App / Binary Size** | 454.8 MB (367.7 MB runtime + 87.1 MB webapp) | **38.2 MB** (single `.exe`, all 2,748 assets) | **-91.6% (11.9x smaller)** |
-| **Cold Window Launch** | 792 ms (900 / 728 / 792 ms) | **58 ms** (78 / 45 / 58 ms) | **13.7x faster (-92.7%)** |
-| **Main Host Process RAM** | 138.0 MB (`electron.exe` main) | **48.8 MB** (`draw_io.exe` Rust host) | **-64.6% (2.8x less)** |
-| **Full Process Tree Private RAM** | 429.8 MB (4 Chromium procs) | **410.6 MB** (Rust + Edge WebView2) | **-4.5%** |
-| **IPC & Build Gate** | 28 channels / 24 `rendererReq` actions | **28/28 commands**, **3/3 (100%) live parity** | **VERIFIED (`cargo check` PASS)** |
+| App / binary size | 454.8 MB (367.7 MB runtime + 87.1 MB webapp) | 38.2 MB (single `.exe`, all 2,748 assets embedded) | -91.6% (11.9x smaller) |
+| Cold window launch | 792 ms (900 / 728 / 792) | 58 ms (78 / 45 / 58) | 13.7x faster (-92.7%) |
+| Main host process RAM (WS) | 138.0 MB (`electron.exe` main) | 48.8 MB (`draw_io.exe` Rust host) | -64.6% (2.8x less) |
+| Full process tree private RAM | 429.8 MB (4 Chromium procs) | 410.6 MB (Rust + `msedgewebview2.exe` children) | -4.5% |
+| IPC & build gate | 28 channels / 24 `rendererReq` actions | 28/28 commands, 3/3 (100%) live boot parity | `VERIFIED` (`cargo check` pass) |
 
-> **Honest Windows WebView2 Note:** We count every `msedgewebview2.exe` child process instead of hiding it. On Windows, WebView2 is Chromium-based so heavy webapps see similar renderer private RAM while cutting binary size (**-91.6%**), cold launch (**13.7x**), and host RAM (**-64.6%**). On macOS (WKWebView) and Linux (WebKitGTK), renderer RAM drops sharply too. Smaller apps like [`fixtures/sample-notes`](./fixtures/sample-notes) compile to a **3.98 MB** standalone `.exe`.
->
-> *`draw.io` is a trademark of JGraph Holdings Ltd / draw.io AG. This is an independent migration benchmark of the open-source `jgraph/drawio-desktop` repository; no `draw.io` source code or binaries are redistributed here.*
+On Windows, Tauri v2 uses Chromium-based Edge WebView2, so full process-tree private RAM stays close to Electron for large webapps while binary footprint, cold startup, and main host RAM drop sharply. On macOS (WKWebView) and Linux (WebKitGTK), renderer RAM avoids Chromium overhead. Smaller apps such as the included [`fixtures/sample-notes`](./fixtures/sample-notes) fixture compile to a 3.98 MB standalone `.exe`.
 
 <details>
-<summary>See real <code>bye-electron scan</code> and <code>verify</code> output on <code>drawio-desktop</code></summary>
+<summary>CLI output from <code>bye-electron scan</code> and <code>verify</code> on <code>drawio-desktop</code></summary>
 
 ```text
 bye-electron scan
@@ -91,60 +89,31 @@ Cargo Check  : PASSED
 
 </details>
 
----
-
-## Use with Coding Agents
-
-Plug `bye-electron` into Claude Code, Codex, Cursor, or Antigravity with one command:
-
-```bash
-npx bye-electron setup
-```
-
-This installs `SKILL.md` into `.claude/skills/` and `.agents/skills/` and merges the stdio MCP server (`bye-electron mcp`) into `.mcp.json` without overwriting existing servers. Pass `--global` to install in your home directory.
-
-Then ask your agent:
-
-> "Use bye-electron to scan this Electron app, scaffold Tauri v2, port all IPC commands to Rust, verify with --cargo-check --strict, and run bench."
-
-**MCP tools exposed (`bye-electron mcp`):** `bye_electron_scan`, `bye_electron_record`, `bye_electron_scaffold`, `bye_electron_verify`, `bye_electron_bench`.
-
----
+<sub>`draw.io` is a trademark of JGraph Holdings Ltd / draw.io AG. This benchmark is an independent migration test of the open-source `jgraph/drawio-desktop` repository; no `draw.io` source code or binaries are redistributed here.</sub>
 
 ## Commands
 
-| Command | What it does | Key flags |
+| Command | Description | Key flags |
 | :--- | :--- | :--- |
-| `scan [path]` | Maps `ipcMain`/`ipcRenderer`, `contextBridge`, sub-actions, APIs, and risks | `--write`, `--json` |
-| `record [path]` | Hooks CJS + ESM Electron apps (`NODE_OPTIONS`) to record live IPC + baseline | `--cmd "<cmd>"`, `--timeout <ms>` |
-| `scaffold [path]` | Creates `src-tauri/` v2, capabilities, release LTO profile, icons, `electron-shim.js` | `--frontend-dist`, `--toolchain`, `--force`, `--dry-run` |
-| `verify [path]` | Audits Rust commands, config files, recorded IPC parity, and `cargo check` | `--cargo-check`, `--strict`, `--candidate`, `--ignore-keys` |
-| `bench [path]` | Compares Electron vs Tauri v2 metrics and exports an SVG benchmark card | `--card <file.svg>`, `--ram-label`, `--electron-*`, `--tauri-*` |
-| `setup [path]` | Installs `SKILL.md` and merges `.mcp.json` for coding agents | `--global`, `--dry-run` |
-| `mcp` | Starts stdio JSON-RPC 2.0 MCP server (`5` tools) | stdio transport |
+| `bye-electron scan [path]` | Static IPC, bridge, API, capability, and risk report | `--write`, `--json` |
+| `bye-electron record [path]` | Record live Electron IPC traffic (CJS + ESM) and baseline | `--cmd "<cmd>"`, `--timeout <ms>`, `--json` |
+| `bye-electron scaffold [path]` | Generate `src-tauri/` v2 workspace, icons, and `electron-shim.js` | `--frontend-dist`, `--dev-url`, `--toolchain`, `--force`, `--dry-run` |
+| `bye-electron verify [path]` | Audit Rust port, config checks, IPC parity replay, and `cargo check` | `--cargo-check`, `--strict`, `--candidate`, `--runner`, `--ignore-keys` |
+| `bye-electron bench [path]` | Compare Electron vs Tauri v2 metrics and export an SVG card | `--card <file.svg>`, `--ram-label`, `--electron-*`, `--tauri-*` |
+| `bye-electron setup [path]` | Install `SKILL.md` and merge `.mcp.json` for coding agents | `--global`, `--dry-run` |
+| `bye-electron mcp` | Start stdio JSON-RPC 2.0 MCP server (`5` tools) | stdio transport |
 
----
+## Development
 
-## Honest Scope
-
-- **Works out of the box:** `ipcMain`/`ipcRenderer`, `contextBridge` (Promise and callback APIs), dialogs, filesystem, clipboard, shell/URL opener, notifications, `electron-store`, logging, menus/tray, window controls, and React/Vue/Svelte/Vanilla frontends.
-- **Needs manual redesign:** Multi-webview `BrowserView`/`WebContentsView` layouts, custom Chromium `protocol.handle` streaming, proprietary C++ N-API (`.node`) addons without Rust crate equivalents. `bye-electron scan` flags these upfront.
-
----
-
-## Development & Contributing
-
-```bash
+```sh
 npm install
 npm run typecheck
 npm test
 npm pack --dry-run
 ```
 
-Requires Node.js >= 18 (Node 22.15+ or 24 for ESM IPC recording). Rust + Cargo are only needed when running `--cargo-check` or compiling a target app's `src-tauri/`.
-
-Contributions are welcome - see [CONTRIBUTING.md](./CONTRIBUTING.md).
+Requires Node.js >= 18. Rust and Cargo (`rustup`) are only required when compiling or running `--cargo-check` on a target project's `src-tauri/`. See [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines.
 
 ## License
 
-[MIT](./LICENSE)
+Licensed under the [MIT License](./LICENSE). Ports and generated files in your repository are yours.

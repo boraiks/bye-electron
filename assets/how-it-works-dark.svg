@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="236" viewBox="0 0 880 236" role="img" aria-label="bye-electron migration pipeline: scan, record, scaffold, port, verify gate loop, and bench">
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b949e" />
+    </marker>
+    <marker id="arrow-loop-dark" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d0d7de" />
+    </marker>
+  </defs>
+  <style>
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  </style>
+
+  <rect x="1" y="1" width="878" height="234" rx="10" fill="#0d1117" stroke="#30363d" stroke-width="1" />
+
+  <!-- Step 1: scan -->
+  <rect x="24" y="32" width="122" height="92" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1.2" />
+  <text x="85" y="56" text-anchor="middle" class="mono" font-size="13" font-weight="700" fill="#f0f6fc">1. scan</text>
+  <text x="85" y="76" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">IPC channels</text>
+  <text x="85" y="92" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">contextBridge</text>
+  <text x="85" y="108" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">APIs and risks</text>
+
+  <line x1="146" y1="78" x2="168" y2="78" stroke="#8b949e" stroke-width="1.4" marker-end="url(#arrow-dark)" />
+
+  <!-- Step 2: record -->
+  <rect x="172" y="32" width="122" height="92" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1.2" />
+  <text x="233" y="56" text-anchor="middle" class="mono" font-size="13" font-weight="700" fill="#f0f6fc">2. record</text>
+  <text x="233" y="76" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">CJS / ESM hooks</text>
+  <text x="233" y="92" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">live IPC traces</text>
+  <text x="233" y="108" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">RAM / launch base</text>
+
+  <line x1="294" y1="78" x2="316" y2="78" stroke="#8b949e" stroke-width="1.4" marker-end="url(#arrow-dark)" />
+
+  <!-- Step 3: scaffold -->
+  <rect x="320" y="32" width="122" height="92" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1.2" />
+  <text x="381" y="56" text-anchor="middle" class="mono" font-size="13" font-weight="700" fill="#f0f6fc">3. scaffold</text>
+  <text x="381" y="76" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">src-tauri/ v2</text>
+  <text x="381" y="92" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">capabilities</text>
+  <text x="381" y="108" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">electron-shim.js</text>
+
+  <line x1="442" y1="78" x2="464" y2="78" stroke="#8b949e" stroke-width="1.4" marker-end="url(#arrow-dark)" />
+
+  <!-- Step 4: port -->
+  <rect x="468" y="32" width="122" height="92" rx="6" fill="#161b22" stroke="#6e7681" stroke-width="1.2" stroke-dasharray="4 3" />
+  <text x="529" y="56" text-anchor="middle" class="mono" font-size="13" font-weight="700" fill="#f0f6fc">4. port</text>
+  <text x="529" y="76" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">commands.rs</text>
+  <text x="529" y="92" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">manual or via</text>
+  <text x="529" y="108" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">coding agent</text>
+
+  <line x1="590" y1="78" x2="612" y2="78" stroke="#8b949e" stroke-width="1.4" marker-end="url(#arrow-dark)" />
+
+  <!-- Step 5: verify -->
+  <rect x="616" y="32" width="122" height="92" rx="6" fill="#161b22" stroke="#f0f6fc" stroke-width="1.6" />
+  <text x="677" y="56" text-anchor="middle" class="mono" font-size="13" font-weight="700" fill="#ffffff">5. verify</text>
+  <text x="677" y="76" text-anchor="middle" class="sans" font-size="11" fill="#c9d1d9">stub / config audit</text>
+  <text x="677" y="92" text-anchor="middle" class="sans" font-size="11" fill="#c9d1d9">IPC parity diff</text>
+  <text x="677" y="108" text-anchor="middle" class="sans" font-size="11" fill="#c9d1d9">cargo check gate</text>
+
+  <line x1="738" y1="78" x2="760" y2="78" stroke="#8b949e" stroke-width="1.4" marker-end="url(#arrow-dark)" />
+
+  <!-- Step 6: bench -->
+  <rect x="764" y="32" width="92" height="92" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1.2" />
+  <text x="810" y="56" text-anchor="middle" class="mono" font-size="13" font-weight="700" fill="#f0f6fc">6. bench</text>
+  <text x="810" y="76" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">size, RAM</text>
+  <text x="810" y="92" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">cold launch</text>
+  <text x="810" y="108" text-anchor="middle" class="sans" font-size="11" fill="#8b949e">SVG report</text>
+
+  <!-- Feedback loop from verify back to port -->
+  <path d="M 677 124 L 677 166 L 529 166 L 529 128" fill="none" stroke="#d0d7de" stroke-width="1.3" marker-end="url(#arrow-loop-dark)" />
+  <rect x="556" y="154" width="94" height="22" rx="4" fill="#0d1117" />
+  <text x="603" y="169" text-anchor="middle" class="mono" font-size="10.5" fill="#d0d7de">diff / fail</text>
+
+  <!-- Bottom note -->
+  <line x1="24" y1="196" x2="856" y2="196" stroke="#21262d" stroke-width="1" />
+  <text x="24" y="216" class="mono" font-size="11" fill="#8b949e">Deterministic CLI + stdio MCP server  |  0 runtime deps  |  No LLM API keys required</text>
+  <text x="856" y="216" text-anchor="end" class="mono" font-size="11" fill="#8b949e">Electron stays runnable until VERIFIED</text>
+</svg>
