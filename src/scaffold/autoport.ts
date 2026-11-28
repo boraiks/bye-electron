@@ -87,20 +87,31 @@ function extractNamedFunctionBody(code: string, fnName: string): string | null {
   return null;
 }
 
-export function extractHandlerBody(rootDir: string, ch: IpcChannel): string | null {
-  const loc = ch.mainHandlers[0];
-  if (!loc) return null;
-  const absPath = resolve(rootDir, loc.file);
+function getCleanSource(absPath: string, cache?: Map<string, string>): string | null {
+  if (cache && cache.has(absPath)) {
+    return cache.get(absPath)!;
+  }
   if (!existsSync(absPath)) return null;
-
-  let raw: string;
   try {
-    raw = readFileSync(absPath, "utf8");
+    const clean = stripComments(readFileSync(absPath, "utf8"));
+    if (cache) cache.set(absPath, clean);
+    return clean;
   } catch {
     return null;
   }
+}
 
-  const code = stripComments(raw);
+export function extractHandlerBody(
+  rootDir: string,
+  ch: IpcChannel,
+  sourceCache?: Map<string, string>
+): string | null {
+  const loc = ch.mainHandlers[0];
+  if (!loc) return null;
+  const absPath = resolve(rootDir, loc.file);
+  const code = getCleanSource(absPath, sourceCache);
+  if (!code) return null;
+
   const start = lineOffset(code, loc.line);
   const windowSlice = code.slice(start, start + 300);
 
@@ -394,7 +405,7 @@ export function tryAutoPortHandler(
   }
 
   // 7. Pure path.dirname
-  if (/\bpath\.dirname\s*\(/.test(body) && body.length < 220) {
+  if (/\bpath\.dirname\s*\(/.test(body) && body.length < 260) {
     return {
       pattern: "path.dirname",
       needsApp: false,
@@ -414,28 +425,103 @@ export function tryAutoPortHandler(
     };
   }
 
+  // 8. Pure fs.stat / fsProm.stat
+  if (/\bfs(?:Prom|Promises)?\.stat(?:Sync)?\s*\(/.test(body) && body.length < 320) {
+    return {
+      pattern: "fs.stat",
+      needsApp: false,
+      needsWindow: false,
+      uses: ["use std::time::UNIX_EPOCH;"],
+      bodyLines: [
+        `let p = payload`,
+        `    .as_ref()`,
+        `    .and_then(|v| {`,
+        `        v.as_str()`,
+        `            .or_else(|| v.get("file").and_then(|x| x.as_str()))`,
+        `            .or_else(|| v.get("path").and_then(|x| x.as_str()))`,
+        `    })`,
+        `    .ok_or_else(|| "missing file path".to_string())?;`,
+        `let meta = std::fs::metadata(p).map_err(|e| e.to_string())?;`,
+        `let mtime = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0);`,
+        `let ctime = meta.created().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0);`,
+        `Ok(json!({ "size": meta.len(), "mtimeMs": mtime, "ctimeMs": ctime, "isFile": meta.is_file(), "isDirectory": meta.is_dir() }))`,
+      ],
+    };
+  }
+
+  // 9. Pure fs.access(..., W_OK) writability check
+  if (/\bW_OK\b/.test(body) && /\bfs(?:Prom|Promises)?\.access/.test(body) && body.length < 360) {
+    return {
+      pattern: "fs.isWritable",
+      needsApp: false,
+      needsWindow: false,
+      uses: [],
+      bodyLines: [
+        `let p = payload`,
+        `    .as_ref()`,
+        `    .and_then(|v| {`,
+        `        v.as_str()`,
+        `            .or_else(|| v.get("file").and_then(|x| x.as_str()))`,
+        `            .or_else(|| v.get("path").and_then(|x| x.as_str()))`,
+        `    })`,
+        `    .ok_or_else(|| "missing file path".to_string())?;`,
+        `let writable = match std::fs::metadata(p) {`,
+        `    Ok(meta) => !meta.permissions().readonly() && std::fs::OpenOptions::new().write(true).open(p).is_ok(),`,
+        `    Err(_) => false,`,
+        `};`,
+        `Ok(json!(writable))`,
+      ],
+    };
+  }
+
+  // 10. Pure fs.existsSync
+  if (/\bfs\.existsSync\s*\(/.test(body) && !/\bpath\.join\s*\(\s*\.\.\./.test(body) && body.length < 260) {
+    return {
+      pattern: "fs.existsSync",
+      needsApp: false,
+      needsWindow: false,
+      uses: ["use std::path::Path;"],
+      bodyLines: [
+        `let p = payload`,
+        `    .as_ref()`,
+        `    .and_then(|v| v.as_str().or_else(|| v.get("path").and_then(|x| x.as_str())))`,
+        `    .ok_or_else(|| "missing path".to_string())?;`,
+        `Ok(json!(Path::new(p).exists()))`,
+      ],
+    };
+  }
+
   return null;
 }
+
+const HELPER_SKIP_LIST = new Set([
+  "reqStr",
+  "assertReadablePath",
+  "assertWritablePath",
+  "validateSender",
+  "Error",
+  "Promise",
+  "String",
+  "Boolean",
+  "Number",
+  "if",
+  "switch",
+]);
 
 export function tryAutoPortSubActions(
   rootDir: string,
   ch: IpcChannel,
-  plugins: ReadonlySet<string>
+  plugins: ReadonlySet<string>,
+  sourceCache?: Map<string, string>
 ): Map<string, AutoPortSubActionMatch> {
   const out = new Map<string, AutoPortSubActionMatch>();
   const loc = ch.mainHandlers[0];
   if (!loc || ch.subActions.length === 0) return out;
   const absPath = resolve(rootDir, loc.file);
-  if (!existsSync(absPath)) return out;
+  const code = getCleanSource(absPath, sourceCache);
+  if (!code) return out;
 
-  let code: string;
-  try {
-    code = stripComments(readFileSync(absPath, "utf8"));
-  } catch {
-    return out;
-  }
-
-  const handlerBody = extractHandlerBody(rootDir, ch);
+  const handlerBody = extractHandlerBody(rootDir, ch, sourceCache);
   if (!handlerBody) return out;
 
   for (const act of ch.subActions) {
@@ -447,12 +533,14 @@ export function tryAutoPortSubActions(
     if (!cm) continue;
     let snippet = cm[2].trim();
 
-    // If case delegates to a helper fn like `ret = await openExternal(...)`, resolve that helper body too
-    const helperCall = snippet.match(/\b(?:await\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/);
-    if (helperCall && !["reqStr", "Error", "Promise"].includes(helperCall[1])) {
-      const helperBody = extractNamedFunctionBody(code, helperCall[1]);
+    // Resolve first non-guard helper call in the case body (e.g. skip reqStr(), resolve dirname())
+    for (const m of snippet.matchAll(/\b(?:await\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g)) {
+      const fnName = m[1];
+      if (HELPER_SKIP_LIST.has(fnName)) continue;
+      const helperBody = extractNamedFunctionBody(code, fnName);
       if (helperBody) {
         snippet = `${snippet}\n${helperBody}`;
+        break;
       }
     }
 

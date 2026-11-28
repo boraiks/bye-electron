@@ -96,3 +96,97 @@ test("scaffold --no-autoport emits pure stubs and verify catches todo!/panic!/un
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("autoport resolves helper calls after guard calls and lowers fs.stat/isWritable/existsSync", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bye-electron-autoport-fs-"));
+  try {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "fs-app", main: "main.js", devDependencies: { electron: "^33.0.0" } })
+    );
+    writeFileSync(
+      join(dir, "main.js"),
+      `
+const fs = require("node:fs");
+const fsProm = fs.promises;
+const path = require("node:path");
+const { ipcMain } = require("electron");
+function reqStr(x) { if (!x) throw new Error("bad"); }
+function dirname(p) { return path.dirname(p); }
+async function fileStat(f) { return await fsProm.stat(f); }
+async function isFileWritable(f) {
+  try { await fsProm.access(f, fs.constants.W_OK); return true; } catch { return false; }
+}
+ipcMain.handle("fs:exists", (_e, p) => fs.existsSync(p));
+ipcMain.on("rpc", async (_e, args) => {
+  switch (args.action) {
+    case "dirname":
+      reqStr(args.path);
+      ret = dirname(args.path);
+      break;
+    case "fileStat":
+      reqStr(args.file);
+      ret = await fileStat(args.file);
+      break;
+    case "isFileWritable":
+      reqStr(args.file);
+      ret = await isFileWritable(args.file);
+      break;
+  }
+});
+`
+    );
+
+    const res = scaffoldProject({ targetDir: dir });
+    assert.equal(res.autoPortedCommands.length, 2); // fs_exists AND rpc (all 3 sub-actions!)
+    assert.equal(res.autoPortedSubActions, 3);
+
+    const rs = readFileSync(join(dir, "src-tauri", "src", "commands.rs"), "utf8");
+    assert.match(rs, /use std::path::Path;/);
+    assert.match(rs, /use std::time::UNIX_EPOCH;/);
+    assert.match(rs, /std::fs::metadata\(p\)/);
+    assert.match(rs, /OpenOptions::new\(\)\.write\(true\)/);
+
+    const v = verifyProject({ targetDir: dir });
+    assert.equal(v.verdict, "VERIFIED");
+    assert.equal(v.portProgress.implementedCommands, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("verify scans multi-file src-tauri/src/*.rs modules and fails on invalid tauri.conf.json", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bye-electron-multifile-"));
+  try {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "multi-rs", main: "main.js", devDependencies: { electron: "^33.0.0" } })
+    );
+    writeFileSync(
+      join(dir, "main.js"),
+      `const { ipcMain } = require("electron"); ipcMain.handle("ping", () => "pong");`
+    );
+    scaffoldProject({ targetDir: dir });
+
+    // Move command impl into a separate Rust module file under src-tauri/src/
+    writeFileSync(
+      join(dir, "src-tauri", "src", "commands.rs"),
+      `pub use crate::handlers::*;\n`
+    );
+    writeFileSync(
+      join(dir, "src-tauri", "src", "handlers.rs"),
+      `#[tauri::command]\npub async fn ping() -> Result<serde_json::Value, String> { Ok(serde_json::json!("pong")) }\n`
+    );
+
+    const ok = verifyProject({ targetDir: dir });
+    assert.equal(ok.verdict, "VERIFIED");
+
+    // Break tauri.conf.json -> must fail strict audit
+    writeFileSync(join(dir, "src-tauri", "tauri.conf.json"), "{ invalid json");
+    const broken = verifyProject({ targetDir: dir });
+    assert.equal(broken.configChecks.tauriConfValid, false);
+    assert.equal(broken.verdict, "FAILED");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

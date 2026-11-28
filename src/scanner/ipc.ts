@@ -59,11 +59,13 @@ export function extractBalancedBlock(source: string, openBraceIdx: number): stri
 }
 
 function extractMultiplexedSubActions(code: string, matchEnd: number): string[] {
-  // Look ahead for the handler body opening brace within a short distance
-  const lookahead = code.slice(matchEnd, matchEnd + 160);
-  const arrowOrFnBrace = lookahead.indexOf("{");
-  if (arrowOrFnBrace === -1) return [];
-  const block = extractBalancedBlock(code, matchEnd + arrowOrFnBrace);
+  // Only inspect a block body that directly belongs to this ipcMain callback
+  const lookahead = code.slice(matchEnd, matchEnd + 180);
+  const fnMatch = lookahead.match(
+    /^\s*,\s*(?:async\s+)?(?:function\s*[A-Za-z0-9_$]*\s*\([^)]*\)|\([^)]*\)\s*=>|[A-Za-z_$][A-Za-z0-9_$]*\s*=>)\s*\{/
+  );
+  if (!fnMatch) return [];
+  const block = extractBalancedBlock(code, matchEnd + fnMatch[0].length - 1);
   if (!block) return [];
 
   const switchMatch = block.match(

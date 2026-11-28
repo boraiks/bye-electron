@@ -230,6 +230,7 @@ function buildCommandsRs(
   enableAutoPort: boolean
 ): { source: string; autoPortedCommands: string[]; autoPortedSubActions: number } {
   const pluginSet = new Set(plugins);
+  const sourceCache = new Map<string, string>();
   const extraUses = new Set<string>();
   let needsAppHandleImport = false;
   let needsWebviewWindowImport = false;
@@ -254,7 +255,7 @@ function buildCommandsRs(
 
     if (ch.subActions.length > 0) {
       const subMatches = enableAutoPort
-        ? tryAutoPortSubActions(rootDir, ch, pluginSet)
+        ? tryAutoPortSubActions(rootDir, ch, pluginSet, sourceCache)
         : new Map();
       let subNeedsApp = false;
       let subNeedsWin = false;
@@ -314,7 +315,7 @@ function buildCommandsRs(
       continue;
     }
 
-    const body = enableAutoPort ? extractHandlerBody(rootDir, ch) : null;
+    const body = enableAutoPort ? extractHandlerBody(rootDir, ch, sourceCache) : null;
     const matched = body ? tryAutoPortHandler(body, pluginSet) : null;
 
     if (matched) {

@@ -9,6 +9,11 @@ export { setupAgents, renderSetupResult } from "./commands/setup.js";
 export { compileRecordingBundle } from "./record/hook.js";
 export { deepDiff } from "./verify/parity.js";
 export { renderBenchSvg } from "./bench/card.js";
+export {
+  detectElectronExecutable,
+  detectTauriReleaseBinaryPath,
+  runLiveBenchmark,
+} from "./bench/runner.js";
 export { handleMcpRequest, startMcpServer } from "./mcp/server.js";
 
 export type {
@@ -47,6 +52,10 @@ export type {
   BenchReport,
   MetricComparison,
 } from "./commands/bench.js";
+export type {
+  LiveBenchmarkSummary,
+  LiveTrialSample,
+} from "./bench/runner.js";
 export type {
   SetupAction,
   SetupOptions,

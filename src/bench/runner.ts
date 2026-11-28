@@ -165,7 +165,6 @@ function runPosixTrial(
   cwd: string,
   settleMs: number
 ): LiveTrialSample | null {
-  const t0 = Date.now();
   const child = spawn(executable, args, {
     cwd,
     stdio: "ignore",
@@ -198,7 +197,7 @@ function runPosixTrial(
 
   return {
     alive,
-    coldLaunchMs: Date.now() - t0 > 0 ? null : null,
+    coldLaunchMs: null,
     processCount: tree.processCount,
     mainHostRamMb: tree.mainHostRamMb,
     fullTreeWorkingSetMb: tree.fullTreeWorkingSetMb,

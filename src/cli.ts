@@ -92,9 +92,15 @@ const VALUE_FLAGS = new Set([
 ]);
 
 function getFlagValue(args: string[], flag: string): string | undefined {
-  const idx = args.indexOf(flag);
-  if (idx !== -1 && idx + 1 < args.length) {
-    return args[idx + 1];
+  const prefix = `${flag}=`;
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i];
+    if (token === flag && i + 1 < args.length) {
+      return args[i + 1];
+    }
+    if (token.startsWith(prefix)) {
+      return token.slice(prefix.length);
+    }
   }
   return undefined;
 }
@@ -222,6 +228,10 @@ function main(argv: string[]): number {
   }
 
   if (cmd === "verify") {
+    if (!existsSync(resolve(target))) {
+      process.stderr.write(`Error: target directory not found: ${resolve(target)}\n`);
+      return 1;
+    }
     const ignoreRaw = getFlagValue(rest, "--ignore-keys");
     const strict = rest.includes("--strict");
     const report = verifyProject({
@@ -245,6 +255,10 @@ function main(argv: string[]): number {
   }
 
   if (cmd === "bench") {
+    if (!existsSync(resolve(target))) {
+      process.stderr.write(`Error: target directory not found: ${resolve(target)}\n`);
+      return 1;
+    }
     const report = benchProject({
       targetDir: target,
       cardPath: getFlagValue(rest, "--card"),

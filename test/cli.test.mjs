@@ -67,11 +67,36 @@ test("bye-electron scan --write writes .bye-electron/plan.json", () => {
 });
 
 test("bye-electron scan fails cleanly with exit code 1 on nonexistent path", () => {
-  const res = spawnSync(
-    process.execPath,
-    [cliPath, "scan", "nonexistent-path-xyz-99999"],
-    { encoding: "utf8" }
-  );
-  assert.equal(res.status, 1);
-  assert.match(res.stderr, /target directory not found/i);
+  for (const sub of ["scan", "verify", "bench"]) {
+    const res = spawnSync(
+      process.execPath,
+      [cliPath, sub, "nonexistent-path-xyz-99999"],
+      { encoding: "utf8" }
+    );
+    assert.equal(res.status, 1, `${sub} must exit 1 on missing path`);
+    assert.match(res.stderr, /target directory not found/i);
+  }
+});
+
+test("bye-electron CLI accepts --flag=value syntax", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bye-electron-eqflag-"));
+  try {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "eq-flag-app", devDependencies: { electron: "^33.0.0" } })
+    );
+    const res = spawnSync(
+      process.execPath,
+      [cliPath, "bench", dir, "--electron-ram=200", "--tauri-ram=50", "--card=out.svg", "--json"],
+      { encoding: "utf8" }
+    );
+    assert.equal(res.status, 0);
+    const parsed = JSON.parse(res.stdout);
+    assert.equal(parsed.idleRam.electron, 200);
+    assert.equal(parsed.idleRam.tauri, 50);
+    assert.equal(parsed.idleRam.deltaPercent, -75);
+    assert.equal(existsSync(join(dir, "out.svg")), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

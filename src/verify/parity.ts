@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { RecordingBundle } from "../record/types.js";
 import { analyzeProject } from "../scanner/analyze.js";
 import type { ScanReport } from "../scanner/types.js";
@@ -101,20 +101,45 @@ function extractRustFnBody(source: string, fnName: string): string | null {
   return null;
 }
 
+function readAllRustSources(srcDir: string): string {
+  if (!existsSync(srcDir)) return "";
+  const chunks: string[] = [];
+  const stack = [srcDir];
+  while (stack.length > 0) {
+    const dir = stack.pop()!;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(full);
+      } else if (entry.isFile() && entry.name.endsWith(".rs")) {
+        try {
+          chunks.push(readFileSync(full, "utf8"));
+        } catch {
+          // ignore unreadable files
+        }
+      }
+    }
+  }
+  return chunks.join("\n");
+}
+
 function auditRustPort(rootDir: string, plan: ScanReport): {
   rustScaffoldPresent: boolean;
   unsafeBlockCount: number;
   commands: CommandAuditItem[];
 } {
-  const commandsPath = resolve(rootDir, "src-tauri", "src", "commands.rs");
-  const libPath = resolve(rootDir, "src-tauri", "src", "lib.rs");
-  const mainPath = resolve(rootDir, "src-tauri", "src", "main.rs");
+  const rustSrcDir = resolve(rootDir, "src-tauri", "src");
+  const commandsPath = resolve(rustSrcDir, "commands.rs");
+  const libPath = resolve(rustSrcDir, "lib.rs");
 
   const rustScaffoldPresent = existsSync(commandsPath) || existsSync(libPath);
-  const commandsSrc = existsSync(commandsPath) ? readFileSync(commandsPath, "utf8") : "";
-  const libSrc = existsSync(libPath) ? readFileSync(libPath, "utf8") : "";
-  const mainSrc = existsSync(mainPath) ? readFileSync(mainPath, "utf8") : "";
-  const combinedRust = `${commandsSrc}\n${libSrc}\n${mainSrc}`;
+  const combinedRust = readAllRustSources(rustSrcDir);
   const unsafeBlockCount = (combinedRust.match(/\bunsafe\s*\{/g) ?? []).length;
 
   const handlerMatch = combinedRust.match(/generate_handler!\s*\[([\s\S]*?)\]/);
@@ -148,7 +173,7 @@ function auditRustPort(rootDir: string, plan: ScanReport): {
       );
 
     const autoPortRe = new RegExp(
-      `//\\s*auto-ported by bye-electron[^\\n]*\\n(?:#\\[tauri::command\\]\\s*\\n)?(?:pub\\s+)?(?:async\\s+)?fn\\s+${escapeRe(ch.rustCommand)}\\s*\\(`
+      `//\\s*auto-ported by bye-electron[^\\n]*\\n(?://[^\\n]*\\n)?(?:#\\[tauri::command\\]\\s*\\n)?(?:pub\\s+)?(?:async\\s+)?fn\\s+${escapeRe(ch.rustCommand)}\\s*\\(`
     );
     const autoPorted = autoPortRe.test(combinedRust);
 
@@ -433,7 +458,10 @@ function runConfigChecks(srcTauriDir: string): VerifyReport["configChecks"] {
   }
 
   let verdict: VerifyReport["verdict"] = "IN_PROGRESS";
-  if (failed > 0 || cargoCheck.passed === false) {
+  const configBroken =
+    audit.rustScaffoldPresent &&
+    (!configChecks.tauriConfValid || !configChecks.capabilitiesValid);
+  if (failed > 0 || cargoCheck.passed === false || configBroken) {
     verdict = "FAILED";
   } else if (
     audit.rustScaffoldPresent &&

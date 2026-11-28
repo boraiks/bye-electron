@@ -72,6 +72,10 @@ const TOOL_DEFINITIONS = [
           type: "string",
           description: "Optional command to execute under the IPC recorder (omit to prepare hooks only).",
         },
+        timeoutMs: {
+          type: "number",
+          description: "Auto-exit recorded Electron app after timeoutMs milliseconds.",
+        },
       },
       required: ["targetDir"],
     },
@@ -153,6 +157,7 @@ function callTool(name: string, args: Record<string, unknown>): unknown {
         targetDir,
         command: typeof args.command === "string" ? args.command : undefined,
         prepareOnly: typeof args.command !== "string",
+        timeoutMs: typeof args.timeoutMs === "number" ? args.timeoutMs : undefined,
       });
     case "bye_electron_verify":
       return verifyProject({
@@ -169,6 +174,10 @@ function callTool(name: string, args: Record<string, unknown>): unknown {
         targetDir,
         run: Boolean(args.run),
         trials: typeof args.trials === "number" ? args.trials : undefined,
+        settleMs: typeof args.settleMs === "number" ? args.settleMs : undefined,
+        ramLabel: typeof args.ramLabel === "string" ? args.ramLabel : undefined,
+        electronBin: typeof args.electronBin === "string" ? args.electronBin : undefined,
+        tauriBin: typeof args.tauriBin === "string" ? args.tauriBin : undefined,
         cardPath: typeof args.cardPath === "string" ? args.cardPath : undefined,
         electronRamMb:
           typeof args.electronRamMb === "number" ? args.electronRamMb : undefined,
