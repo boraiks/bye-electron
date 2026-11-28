@@ -1,6 +1,6 @@
 {
   "name": "bye-electron",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Migrate Electron desktop apps to Tauri v2 piece by piece with recorded IPC and visual parity verification.",
   "license": "MIT",
   "type": "module",

@@ -8,10 +8,11 @@ import { join, resolve } from "node:path";
 const cliPath = resolve("dist/cli.js");
 
 test("bye-electron --version prints version", () => {
+  const pkg = JSON.parse(readFileSync(resolve("package.json"), "utf8"));
   const out = execFileSync(process.execPath, [cliPath, "--version"], {
     encoding: "utf8",
   }).trim();
-  assert.equal(out, "0.1.0");
+  assert.equal(out, pkg.version);
 });
 
 test("bye-electron --help prints commands", () => {
