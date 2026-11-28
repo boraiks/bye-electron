@@ -22,10 +22,10 @@ function fmtMetricRow(
   let badgeColor = "#8b949e";
   if (preferSpeedup && metric.speedup !== null) {
     badge = `${metric.speedup}x faster`;
-    badgeColor = "#34d399";
+    badgeColor = "#f0f6fc";
   } else if (metric.deltaPercent !== null) {
     badge = `${metric.deltaPercent > 0 ? "+" : ""}${metric.deltaPercent}%`;
-    badgeColor = metric.deltaPercent <= 0 ? "#34d399" : "#f87171";
+    badgeColor = metric.deltaPercent <= 0 ? "#f0f6fc" : "#8b949e";
   }
 
   const barMax = 360;
@@ -41,12 +41,12 @@ function fmtMetricRow(
   <g transform="translate(28, ${y})">
     <text x="0" y="14" fill="#c9d1d9" font-size="13" font-weight="600">${escXml(label)}</text>
     <text x="624" y="14" text-anchor="end" fill="${badgeColor}" font-size="13" font-weight="700">${escXml(badge)}</text>
-    <rect x="0" y="24" width="${barMax}" height="12" rx="4" fill="#161b22" />
-    <rect x="0" y="24" width="${eWidth}" height="12" rx="4" fill="#ef4444" opacity="0.88" />
-    <text x="${barMax + 14}" y="34" fill="#fca5a5" font-size="12">Electron: ${escXml(eVal)}</text>
-    <rect x="0" y="42" width="${barMax}" height="12" rx="4" fill="#161b22" />
-    <rect x="0" y="42" width="${tWidth}" height="12" rx="4" fill="#10b981" />
-    <text x="${barMax + 14}" y="52" fill="#6ee7b7" font-size="12">Tauri v2: ${escXml(tVal)}</text>
+    <rect x="0" y="24" width="${barMax}" height="11" rx="2" fill="#161b22" />
+    <rect x="0" y="24" width="${eWidth}" height="11" rx="2" fill="#484f58" />
+    <text x="${barMax + 14}" y="33" fill="#8b949e" font-size="11.5">Electron: ${escXml(eVal)}</text>
+    <rect x="0" y="41" width="${barMax}" height="11" rx="2" fill="#161b22" />
+    <rect x="0" y="41" width="${tWidth}" height="11" rx="2" fill="#f0f6fc" />
+    <text x="${barMax + 14}" y="50" fill="#f0f6fc" font-size="11.5" font-weight="700">Tauri v2: ${escXml(tVal)}</text>
   </g>`;
 }
 

@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="404" viewBox="0 0 880 404" role="img" aria-label="draw.io Desktop v32.7.4 benchmark: Electron 44 vs Tauri v2 on Windows 11 x64">
+  <style>
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  </style>
+
+  <rect x="1" y="1" width="878" height="402" rx="10" fill="#ffffff" stroke="#d0d7de" stroke-width="1" />
+
+  <!-- Header -->
+  <text x="24" y="31" class="mono" font-size="14" font-weight="700" fill="#111111">draw.io Desktop v32.7.4</text>
+  <text x="24" y="49" class="sans" font-size="11" fill="#57606a">Electron 44.9.3 vs Tauri v2 release binary (LTO, opt-level=s, strip)  |  Windows 11 x64  |  3-run median</text>
+
+  <!-- Legend -->
+  <rect x="668" y="21" width="10" height="10" rx="2" fill="#afb8c1" />
+  <text x="684" y="30" class="mono" font-size="11" fill="#57606a">Electron 44</text>
+  <rect x="780" y="21" width="10" height="10" rx="2" fill="#111111" />
+  <text x="796" y="30" class="mono" font-size="11" fill="#111111">Tauri v2</text>
+
+  <line x1="24" y1="62" x2="856" y2="62" stroke="#d8dee4" stroke-width="1" />
+
+  <!-- Headline summary strip (3 cards) -->
+  <rect x="24" y="76" width="268" height="76" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" />
+  <text x="40" y="95" class="mono" font-size="10" fill="#57606a" letter-spacing="0.5">BINARY SIZE</text>
+  <text x="276" y="95" text-anchor="end" class="mono" font-size="11" font-weight="700" fill="#111111">11.9x smaller</text>
+  <text x="40" y="123" class="mono" font-size="18" font-weight="700"><tspan fill="#6e7781">454.8</tspan><tspan fill="#8c959f"> -&gt; </tspan><tspan fill="#111111">38.2 MB</tspan></text>
+  <text x="40" y="141" class="sans" font-size="11" fill="#57606a">-91.6% | single .exe, 2,748 assets</text>
+
+  <rect x="306" y="76" width="268" height="76" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" />
+  <text x="322" y="95" class="mono" font-size="10" fill="#57606a" letter-spacing="0.5">COLD LAUNCH</text>
+  <text x="558" y="95" text-anchor="end" class="mono" font-size="11" font-weight="700" fill="#111111">13.7x faster</text>
+  <text x="322" y="123" class="mono" font-size="18" font-weight="700"><tspan fill="#6e7781">792</tspan><tspan fill="#8c959f"> -&gt; </tspan><tspan fill="#111111">58 ms</tspan></text>
+  <text x="322" y="141" class="sans" font-size="11" fill="#57606a">-92.7% | first window ready</text>
+
+  <rect x="588" y="76" width="268" height="76" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1" />
+  <text x="604" y="95" class="mono" font-size="10" fill="#57606a" letter-spacing="0.5">MAIN HOST RAM</text>
+  <text x="840" y="95" text-anchor="end" class="mono" font-size="11" font-weight="700" fill="#111111">2.8x less</text>
+  <text x="604" y="123" class="mono" font-size="18" font-weight="700"><tspan fill="#6e7781">138.0</tspan><tspan fill="#8c959f"> -&gt; </tspan><tspan fill="#111111">48.8 MB</tspan></text>
+  <text x="604" y="141" class="sans" font-size="11" fill="#57606a">-64.6% | Rust host vs Electron main</text>
+
+  <line x1="24" y1="168" x2="856" y2="168" stroke="#d8dee4" stroke-width="1" />
+
+  <!-- Row 1: App / binary size (454.8 vs 38.2 -> 490 vs 41) -->
+  <g transform="translate(0, 182)">
+    <text x="24" y="13" class="sans" font-size="12" font-weight="600" fill="#111111">App / binary size</text>
+    <text x="24" y="28" class="sans" font-size="10.5" fill="#57606a">runtime + 2,748 assets</text>
+    <rect x="192" y="4" width="490" height="10" rx="2" fill="#f6f8fa" />
+    <rect x="192" y="4" width="490" height="10" rx="2" fill="#afb8c1" />
+    <rect x="192" y="19" width="490" height="10" rx="2" fill="#f6f8fa" />
+    <rect x="192" y="19" width="41" height="10" rx="2" fill="#111111" />
+    <text x="696" y="13" class="mono" font-size="11" fill="#57606a">454.8 MB</text>
+    <text x="696" y="28" class="mono" font-size="11" font-weight="700" fill="#111111">38.2 MB</text>
+    <text x="856" y="21" text-anchor="end" class="mono" font-size="12" font-weight="700" fill="#111111">-91.6%</text>
+  </g>
+
+  <!-- Row 2: Cold window launch (792 vs 58 -> 490 vs 36) -->
+  <g transform="translate(0, 228)">
+    <text x="24" y="13" class="sans" font-size="12" font-weight="600" fill="#111111">Cold window launch</text>
+    <text x="24" y="28" class="sans" font-size="10.5" fill="#57606a">3-run median (ms)</text>
+    <rect x="192" y="4" width="490" height="10" rx="2" fill="#f6f8fa" />
+    <rect x="192" y="4" width="490" height="10" rx="2" fill="#afb8c1" />
+    <rect x="192" y="19" width="490" height="10" rx="2" fill="#f6f8fa" />
+    <rect x="192" y="19" width="36" height="10" rx="2" fill="#111111" />
+    <text x="696" y="13" class="mono" font-size="11" fill="#57606a">792 ms</text>
+    <text x="696" y="28" class="mono" font-size="11" font-weight="700" fill="#111111">58 ms</text>
+    <text x="856" y="21" text-anchor="end" class="mono" font-size="12" font-weight="700" fill="#111111">-92.7%</text>
+  </g>
+
+  <!-- Row 3: Main host RAM (138.0 vs 48.8 -> 490 vs 173) -->
+  <g transform="translate(0, 274)">
+    <text x="24" y="13" class="sans" font-size="12" font-weight="600" fill="#111111">Main host RAM (WS)</text>
+    <text x="24" y="28" class="sans" font-size="10.5" fill="#57606a">main host working set</text>
+    <rect x="192" y="4" width="490" height="10" rx="2" fill="#f6f8fa" />
+    <rect x="192" y="4" width="490" height="10" rx="2" fill="#afb8c1" />
+    <rect x="192" y="19" width="490" height="10" rx="2" fill="#f6f8fa" />
+    <rect x="192" y="19" width="173" height="10" rx="2" fill="#111111" />
+    <text x="696" y="13" class="mono" font-size="11" fill="#57606a">138.0 MB</text>
+    <text x="696" y="28" class="mono" font-size="11" font-weight="700" fill="#111111">48.8 MB</text>
+    <text x="856" y="21" text-anchor="end" class="mono" font-size="12" font-weight="700" fill="#111111">-64.6%</text>
+  </g>
+
+  <!-- Row 4: Full tree private RAM (429.8 vs 410.6 -> 490 vs 468) -->
+  <g transform="translate(0, 320)">
+    <text x="24" y="13" class="sans" font-size="12" font-weight="600" fill="#24292f">Full tree private RAM</text>
+    <text x="24" y="28" class="sans" font-size="10.5" fill="#57606a">incl. WebView2 children</text>
+    <rect x="192" y="4" width="490" height="10" rx="2" fill="#f6f8fa" />
+    <rect x="192" y="4" width="490" height="10" rx="2" fill="#afb8c1" />
+    <rect x="192" y="19" width="490" height="10" rx="2" fill="#f6f8fa" />
+    <rect x="192" y="19" width="468" height="10" rx="2" fill="#6e7781" />
+    <text x="696" y="13" class="mono" font-size="11" fill="#57606a">429.8 MB</text>
+    <text x="696" y="28" class="mono" font-size="11" font-weight="700" fill="#24292f">410.6 MB</text>
+    <text x="856" y="21" text-anchor="end" class="mono" font-size="12" font-weight="600" fill="#57606a">-4.5%</text>
+  </g>
+
+  <!-- Footer -->
+  <line x1="24" y1="368" x2="856" y2="368" stroke="#d8dee4" stroke-width="1" />
+  <text x="24" y="388" class="mono" font-size="11" fill="#57606a">28/28 IPC commands  |  3/3 (100%) live boot parity  |  cargo check VERIFIED</text>
+  <text x="856" y="388" text-anchor="end" class="mono" font-size="11" fill="#57606a">Win32_Process @ t+6s idle</text>
+</svg>

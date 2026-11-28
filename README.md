@@ -32,30 +32,16 @@ npx bye-electron setup              # installs SKILL.md and .mcp.json for coding
 > [!TIP]
 > **Agents:** read [`skills/bye-electron/SKILL.md`](./skills/bye-electron/SKILL.md) for the migration sequence, command flags, and verification loop.
 
-## How it works
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/how-it-works-dark.svg">
-    <img src="./assets/how-it-works-light.svg" width="880" alt="bye-electron pipeline: scan, record, scaffold, port, verify gate loop, and bench">
-  </picture>
-</p>
-
-**What counts as done.** Behavior and compilation, not guesswork. `record` runs the existing Electron app with `NODE_OPTIONS` hooks (`--require` for CommonJS, plus `--import` for ESM) and saves live IPC calls and process baselines to `.bye-electron/recordings.json`. A port is done when `verify --cargo-check --strict` returns `VERIFIED`: every scanned command is implemented with no remaining `UNIMPLEMENTED`, `todo!()`, `unimplemented!()`, or `panic!("not implemented")` stubs, registered in `tauri::generate_handler!`, `tauri.conf.json` and `capabilities/default.json` validate, `unsafe` blocks are audited, recorded IPC cases match under deep JSON diff, and `cargo check` passes.
-
-**Deterministic Rust lowering.** `scan` never executes your app or requires any LLM API key. It parses main, preload, and renderer files to extract `ipcMain`/`ipcRenderer` channels, `contextBridge` namespaces, multiplexed `switch (args.action)` sub-actions, Electron API to Tauri v2 plugin mappings, required capabilities, and migration blockers. During `scaffold`, standard Electron handlers (`shell.openExternal`, `clipboard`, `app.getPath`/`getVersion`/`getName`/`quit`, window controls, `path.dirname`, and matching multiplexed sub-actions) are lowered deterministically into compiling Rust commands (pass `--no-autoport` to emit stubs only). Domain-specific handlers remain marked `UNIMPLEMENTED` with exact source file and line references for manual or agent-assisted porting.
-
-**Live OS process-tree benchmarking.** `bye-electron bench . --run` launches both the Electron app and the compiled Tauri v2 release binary across `--trials` runs (default 3), walks the full OS process tree (`Win32_Process` on Windows, `ps` on macOS and Linux) including WebView child processes, and reports median main-host RAM, full-tree RAM, binary size, and cold window launch time.
-
-**Bridge without breaking Electron.** `scaffold` writes `electron-shim.js` into `.bye-electron/bridge/` and your detected `frontendDist`. The shim is a no-op under Electron and activates only when `window.__TAURI__` is present. It supports both Promise-based and callback-style preload APIs (`api.request(msg, onOk, onErr)`), `listenOnce`, and strips non-serializable function properties from payload objects before calling `window.__TAURI__.core.invoke`.
-
-**Scope.** Standard Electron desktop apps built around `ipcMain`/`ipcRenderer`, `contextBridge`, dialogs, filesystem I/O, clipboard, shell opener, `electron-store`, logging, WebSockets (`ws` / `socket.io` via `tauri-plugin-websocket`), custom URI protocols (`protocol.handle` via `register_uri_scheme_protocol` scaffolds), menus, and window controls map cleanly. Apps relying heavily on multi-webview `BrowserView`/`WebContentsView` layouts (mapped to Tauri v2 `WebviewBuilder`) or proprietary native C++ N-API (`.node`) addons require manual redesign; `scan` flags these upfront.
-
-**Agents.** `bye-electron setup` installs `SKILL.md` into `.claude/skills/` and `.agents/skills/` and merges the stdio MCP server into `.mcp.json` without clobbering existing entries (pass `--global` for user-level installation). Any MCP client can also run `bye-electron mcp` directly over stdio JSON-RPC 2.0.
-
 ## Benchmark: `draw.io Desktop`
 
 Tested end to end against [`jgraph/drawio-desktop`](https://github.com/jgraph/drawio-desktop) v32.7.4 (Electron `^44.9.3`, 4,247-line ESM `src/main/electron.js`, 28 IPC channels including a 24-action `rendererReq` router, and 2,748 webapp files).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/benchmark-drawio-dark.svg">
+    <img src="./assets/benchmark-drawio-light.svg" width="880" alt="draw.io Desktop v32.7.4 benchmark: Electron 44 vs Tauri v2 (454.8 MB to 38.2 MB binary, 792 ms to 58 ms cold launch, 138.0 MB to 48.8 MB main host RAM, 429.8 MB to 410.6 MB full process tree private RAM)">
+  </picture>
+</p>
 
 Measurements are 3-run medians on Windows 11 x64 (`Win32_Process` full process tree at t+6s idle, release binary built with `lto = true`, `opt-level = "s"`, `strip = true`, `panic = "abort"`):
 
@@ -93,13 +79,34 @@ Cargo Check  : PASSED
 
 <sub>`draw.io` is a trademark of JGraph Holdings Ltd / draw.io AG. This benchmark is an independent migration test of the open-source `jgraph/drawio-desktop` repository; no `draw.io` source code or binaries are redistributed here.</sub>
 
+## How it works
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/how-it-works-dark.svg">
+    <img src="./assets/how-it-works-light.svg" width="880" alt="bye-electron pipeline: scan, record, scaffold, port, verify gate loop, and bench">
+  </picture>
+</p>
+
+**What counts as done.** Behavior and compilation, not guesswork. `record` runs the existing Electron app with `NODE_OPTIONS` hooks (`--require` for CommonJS, plus `--import` for ESM) and saves live IPC calls and process baselines to `.bye-electron/recordings.json`. A port is done when `verify --cargo-check --strict` returns `VERIFIED`: every scanned command is implemented with no remaining `UNIMPLEMENTED`, `todo!()`, `unimplemented!()`, or `panic!("not implemented")` stubs, registered in `tauri::generate_handler!`, `tauri.conf.json` and `capabilities/default.json` validate, `unsafe` blocks are audited, recorded IPC cases match under deep JSON diff, and `cargo check` passes.
+
+**Deterministic Rust lowering.** `scan` never executes your app or requires any LLM API key. It parses main, preload, and renderer files to extract `ipcMain`/`ipcRenderer` channels, `contextBridge` namespaces, multiplexed `switch (args.action)` sub-actions, Electron API to Tauri v2 plugin mappings, required capabilities, and migration blockers. During `scaffold`, standard Electron handlers (`shell.openExternal`, `clipboard`, `app.getPath`/`getVersion`/`getName`/`quit`, window controls, `path.dirname`, and matching multiplexed sub-actions) are lowered deterministically into compiling Rust commands (pass `--no-autoport` to emit stubs only). Domain-specific handlers remain marked `UNIMPLEMENTED` with exact source file and line references for manual or agent-assisted porting.
+
+**Live OS process-tree benchmarking.** `bye-electron bench . --run` launches both the Electron app and the compiled Tauri v2 release binary across `--trials` runs (default 3), walks the full OS process tree (`Win32_Process` on Windows, `ps` on macOS and Linux) including WebView child processes, and reports median main-host RAM, full-tree RAM, binary size, and cold window launch time.
+
+**Bridge without breaking Electron.** `scaffold` writes `electron-shim.js` into `.bye-electron/bridge/` and your detected `frontendDist`. The shim is a no-op under Electron and activates only when `window.__TAURI__` is present. It supports both Promise-based and callback-style preload APIs (`api.request(msg, onOk, onErr)`), `listenOnce`, and strips non-serializable function properties from payload objects before calling `window.__TAURI__.core.invoke`.
+
+**Scope.** Standard Electron desktop apps built around `ipcMain`/`ipcRenderer`, `contextBridge`, dialogs, filesystem I/O, clipboard, shell opener, `electron-store`, logging, WebSockets (`ws` / `socket.io` via `tauri-plugin-websocket`), custom URI protocols (`protocol.handle` via `register_uri_scheme_protocol` scaffolds), menus, and window controls map cleanly. Apps relying heavily on multi-webview `BrowserView`/`WebContentsView` layouts (mapped to Tauri v2 `WebviewBuilder`) or proprietary native C++ N-API (`.node`) addons require manual redesign; `scan` flags these upfront.
+
+**Agents.** `bye-electron setup` installs `SKILL.md` into `.claude/skills/` and `.agents/skills/` and merges the stdio MCP server into `.mcp.json` without clobbering existing entries (pass `--global` for user-level installation). Any MCP client can also run `bye-electron mcp` directly over stdio JSON-RPC 2.0.
+
 ## Commands
 
 | Command | Description | Key flags |
 | :--- | :--- | :--- |
 | `bye-electron scan [path]` | Static IPC, bridge, API, capability, and risk report | `--write`, `--json` |
 | `bye-electron record [path]` | Record live Electron IPC traffic (CJS + ESM) and baseline | `--cmd "<cmd>"`, `--timeout <ms>`, `--json` |
-| `bye-electron scaffold [path]` | Generate `src-tauri/` v2 workspace, auto-port standard Rust handlers, and write `electron-shim.js` | `--frontend-dist`, `--dev-url`, `--toolchain`, `--no-autoport`, `--force`, `--dry-run` |
+| `bye-electron scaffold [path]` | Generate `src-tauri/` v2 workspace, auto-port standard Rust handlers, and write `electron-shim.js` | `--frontend-dist`, `--dev-url`, `--toolchain`, `--browser-args`, `--no-autoport`, `--force`, `--dry-run` |
 | `bye-electron verify [path]` | Audit Rust port, stub/`unsafe` checks, config validation, IPC parity replay, and `cargo check` | `--cargo-check`, `--strict`, `--candidate`, `--runner`, `--ignore-keys` |
 | `bye-electron bench [path]` | Run live OS process-tree benchmarks (`--run`) or compare recorded metrics and export SVG | `--run`, `--trials`, `--settle-ms`, `--card <file.svg>`, `--ram-label` |
 | `bye-electron setup [path]` | Install `SKILL.md` and merge `.mcp.json` for coding agents | `--global`, `--dry-run` |
