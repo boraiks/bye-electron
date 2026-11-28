@@ -38,6 +38,13 @@ Tested end to end against [`jgraph/drawio-desktop`](https://github.com/jgraph/dr
 
 <p align="center">
   <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/drawio-launch-dark.gif">
+    <img src="./assets/drawio-launch-light.gif" width="880" alt="Side-by-side cold launch of draw.io Desktop v32.7.4: Electron 44 (454.8 MB, 792 ms) vs Tauri v2 (38.2 MB, 58 ms)">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./assets/benchmark-drawio-dark.svg">
     <img src="./assets/benchmark-drawio-light.svg" width="880" alt="draw.io Desktop v32.7.4 benchmark: Electron 44 vs Tauri v2 (454.8 MB to 38.2 MB binary, 792 ms to 58 ms cold launch, 138.0 MB to 48.8 MB main host RAM, 429.8 MB to 410.6 MB full process tree private RAM)">
   </picture>
