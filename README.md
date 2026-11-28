@@ -225,6 +225,8 @@ npm pack --dry-run
 
 Requirements: Node.js >= 18 (Node 22.15+ or 24 recommended for ESM `--import` IPC recording). Rust + Cargo (`rustup`) are required only when compiling or running `--cargo-check` on a migrated project's `src-tauri/`.
 
+Contributions are welcome - see [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup, design rules, and high-impact areas (new Electron API mappings, Electron Forge/Vite patterns, and macOS/Linux benchmarks).
+
 ## License
 
 [MIT](./LICENSE)
