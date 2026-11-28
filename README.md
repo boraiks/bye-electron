@@ -21,25 +21,6 @@
   <a href="#commands">Commands</a>
 </p>
 
-<table width="100%">
-  <tr>
-    <td align="center" width="33%">
-      <h2>454.8 MB &rarr; 38.2 MB</h2>
-      <strong>-91.6% App Size (11.9x smaller)</strong><br />
-      <sub>draw.io Desktop v32.7.4 single .exe</sub>
-    </td>
-    <td align="center" width="33%">
-      <h2>792 ms &rarr; 58 ms</h2>
-      <strong>13.7x Faster Cold Launch</strong><br />
-      <sub>Time to native desktop window</sub>
-    </td>
-    <td align="center" width="33%">
-      <h2>138 MB &rarr; 48.8 MB</h2>
-      <strong>-64.6% Host Process RAM</strong><br />
-      <sub>Rust host vs Electron main process</sub>
-    </td>
-  </tr>
-</table>
 
 <p align="center">
   <img src="./assets/drawio-launch.gif" alt="draw.io Desktop Electron 44 vs Tauri v2 Cold Launch Race" width="100%" />
