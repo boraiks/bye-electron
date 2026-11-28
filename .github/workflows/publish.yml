@@ -14,10 +14,40 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
+          node-version: 24
       - run: npm ci
-      - run: npm test
-      - run: npm publish --provenance --access public
+      - name: Sync version from release tag
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION="${RELEASE_TAG#v}"
+          echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const v = process.env.RELEASE_TAG.replace(/^v/, "");
+            if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(v)) {
+              console.error("Invalid semver release tag:", process.env.RELEASE_TAG);
+              process.exit(1);
+            }
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            if (pkg.version !== v) {
+              pkg.version = v;
+              fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+              fs.writeFileSync("src/version.ts", `export const VERSION = "${v}";\n`);
+              console.log(`Synced package.json and src/version.ts to ${v}`);
+            }
+          '
+      - run: npm run typecheck
+      - run: npm test
+      - name: Publish to npm if not already published
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if npm view "bye-electron@${RELEASE_VERSION}" version >/dev/null 2>&1; then
+            echo "bye-electron@${RELEASE_VERSION} is already published on npm; skipping."
+            exit 0
+          fi
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > ~/.npmrc
+          fi
+          npm publish --provenance --access public
