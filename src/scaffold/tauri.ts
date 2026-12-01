@@ -9,8 +9,13 @@ import {
   tryAutoPortHandler,
   tryAutoPortSubActions,
 } from "./autoport.js";
+import { buildReplayTestRs } from "./replay.js";
 
 const PLUGIN_INIT_MAP: Record<string, { crateIdent: string; initExpr: string }> = {
+  "tauri-plugin-autostart": {
+    crateIdent: "tauri_plugin_autostart",
+    initExpr: "tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None)",
+  },
   "tauri-plugin-clipboard-manager": {
     crateIdent: "tauri_plugin_clipboard_manager",
     initExpr: "tauri_plugin_clipboard_manager::init()",
@@ -50,6 +55,10 @@ const PLUGIN_INIT_MAP: Record<string, { crateIdent: string; initExpr: string }> 
   "tauri-plugin-shell": {
     crateIdent: "tauri_plugin_shell",
     initExpr: "tauri_plugin_shell::init()",
+  },
+  "tauri-plugin-single-instance": {
+    crateIdent: "tauri_plugin_single_instance",
+    initExpr: "tauri_plugin_single_instance::init(|_app, _args, _cwd| {})",
   },
   "tauri-plugin-sql": {
     crateIdent: "tauri_plugin_sql",
@@ -156,11 +165,14 @@ tauri = { version = "2", features = ${tauriFeatures} }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ${pluginDeps ? pluginDeps + "\n" : ""}
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+
 [profile.release]
 panic = "abort"
 codegen-units = 1
 lto = true
-opt-level = "s"
+opt-level = "z"
 strip = true
 `;
 }
@@ -172,7 +184,8 @@ function buildTauriConf(
   frontendDist: string,
   plugins: string[],
   devUrl?: string,
-  browserArgs?: string
+  browserArgs?: string,
+  builderConfig?: ScanReport["builderConfig"]
 ): string {
   const build: Record<string, unknown> = { frontendDist };
   if (devUrl) {
@@ -190,6 +203,22 @@ function buildTauriConf(
     win.additionalBrowserArgs = browserArgs;
   }
 
+  const bundle: Record<string, unknown> = {
+    active: true,
+    targets: "all",
+    icon: ["icons/icon.png", "icons/icon.ico"],
+  };
+  if (builderConfig && builderConfig.fileAssociations.length > 0) {
+    bundle.fileAssociations = builderConfig.fileAssociations.map((a) => {
+      const entry: Record<string, unknown> = { ext: a.ext };
+      if (a.name) entry.name = a.name;
+      if (a.description) entry.description = a.description;
+      if (a.mimeType) entry.mimeType = a.mimeType;
+      if (a.role) entry.role = a.role;
+      return entry;
+    });
+  }
+
   const conf: Record<string, unknown> = {
     $schema: "https://schema.tauri.app/config/2",
     productName: appName,
@@ -203,11 +232,7 @@ function buildTauriConf(
         csp: null,
       },
     },
-    bundle: {
-      active: true,
-      targets: "all",
-      icon: ["icons/icon.png", "icons/icon.ico"],
-    },
+    bundle,
   };
   if (plugins.includes("tauri-plugin-updater")) {
     conf.plugins = {
@@ -279,9 +304,11 @@ function buildCommandsRs(
         autoPortedCommands.push(ch.rustCommand);
       }
 
+      const needsRuntime = subNeedsApp || subNeedsWin;
+      const generics = needsRuntime ? "<R: tauri::Runtime>" : "";
       const params: string[] = [];
-      if (subNeedsApp) params.push("app: AppHandle");
-      if (subNeedsWin) params.push("window: WebviewWindow");
+      if (subNeedsApp) params.push("app: AppHandle<R>");
+      if (subNeedsWin) params.push("window: WebviewWindow<R>");
       params.push("payload: Option<Value>");
 
       fnBlocks.push(
@@ -291,7 +318,7 @@ function buildCommandsRs(
       );
       fnBlocks.push(`// Multiplexed sub-actions (${ch.subActions.length}): ${ch.subActions.join(", ")}`);
       fnBlocks.push("#[tauri::command]");
-      fnBlocks.push(`pub async fn ${ch.rustCommand}(${params.join(", ")}) -> Result<Value, String> {`);
+      fnBlocks.push(`pub async fn ${ch.rustCommand}${generics}(${params.join(", ")}) -> Result<Value, String> {`);
       fnBlocks.push("    let action = payload");
       fnBlocks.push("        .as_ref()");
       fnBlocks.push(`        .and_then(|v| v.get("action").or_else(|| v.get("type")).or_else(|| v.get("cmd")))`);
@@ -332,14 +359,16 @@ function buildCommandsRs(
       for (const u of matched.uses) extraUses.add(u);
       autoPortedCommands.push(ch.rustCommand);
 
+      const needsRuntime = matched.needsApp || matched.needsWindow;
+      const generics = needsRuntime ? "<R: tauri::Runtime>" : "";
       const params: string[] = [];
-      if (matched.needsApp) params.push("app: AppHandle");
-      if (matched.needsWindow) params.push("window: WebviewWindow");
+      if (matched.needsApp) params.push("app: AppHandle<R>");
+      if (matched.needsWindow) params.push("window: WebviewWindow<R>");
       params.push("payload: Option<Value>");
 
       fnBlocks.push(`// auto-ported by bye-electron from ${origin} (pattern: ${matched.pattern})`);
       fnBlocks.push("#[tauri::command]");
-      fnBlocks.push(`pub async fn ${ch.rustCommand}(${params.join(", ")}) -> Result<Value, String> {`);
+      fnBlocks.push(`pub async fn ${ch.rustCommand}${generics}(${params.join(", ")}) -> Result<Value, String> {`);
       for (const line of matched.bodyLines) {
         fnBlocks.push(`    ${line}`);
       }
@@ -415,7 +444,7 @@ function buildLibRs(report: ScanReport, plugins: string[]): string {
     uniqueCmds.push(`commands::${ch.rustCommand}`);
   }
 
-  return `mod commands;
+  return `pub mod commands;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -466,10 +495,10 @@ export function runScaffold(report: ScanReport, options: ScaffoldOptions): Scaff
   const force = Boolean(options.force);
   const dryRun = Boolean(options.dryRun);
 
-  const appName = report.project.appName ?? "tauri-app";
+  const appName = report.builderConfig?.productName ?? report.project.appName ?? "tauri-app";
   const version = report.project.appVersion ?? "0.1.0";
-  const crateName = toCrateName(appName);
-  const identifier = toIdentifier(appName);
+  const crateName = toCrateName(report.project.appName ?? appName);
+  const identifier = report.builderConfig?.appId ?? toIdentifier(appName);
   const frontendDist = guessFrontendDist(
     rootDir,
     report.project.mainEntry,
@@ -523,7 +552,8 @@ export function runScaffold(report: ScanReport, options: ScaffoldOptions): Scaff
         frontendDist,
         plugins,
         options.devUrl,
-        options.browserArgs
+        options.browserArgs,
+        report.builderConfig
       ),
       force,
       dryRun
@@ -567,6 +597,15 @@ export function runScaffold(report: ScanReport, options: ScaffoldOptions): Scaff
       rootDir,
       "src-tauri/src/main.rs",
       buildMainRs(crateName),
+      force,
+      dryRun
+    )
+  );
+  files.push(
+    writeManagedFile(
+      rootDir,
+      "src-tauri/tests/bye_electron_replay.rs",
+      buildReplayTestRs(crateName, report.ipcChannels, commandsBuild.source, plugins),
       force,
       dryRun
     )

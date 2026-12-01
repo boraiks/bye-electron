@@ -115,9 +115,9 @@ export function extractHandlerBody(
   const start = lineOffset(code, loc.line);
   const windowSlice = code.slice(start, start + 300);
 
-  // Match ipcMain.handle/on("channel", <handler>)
+  // Match ipcMain.handle/on("channel" | CONST | OBJ.KEY, <handler>)
   const callMatch = windowSlice.match(
-    /\bipcMain\.(?:handleOnce|handle|once|on)\s*\(\s*(['"`])[^'"`]+\1\s*,\s*/
+    /\bipcMain\.(?:handleOnce|handle|once|on)\s*\(\s*(?:'[^'\\\r\n]+'|"[^"\\\r\n]+"|`[^`$\\\r\n]+`|[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)?)\s*,\s*/
   );
   if (!callMatch || callMatch.index === undefined) return null;
 
@@ -156,9 +156,11 @@ function hasMultipleSideEffects(body: string): boolean {
   let count = 0;
   if (/\bshell\.openExternal\s*\(/.test(body)) count++;
   if (/\bclipboard\.(writeText|readText)\s*\(/.test(body)) count++;
-  if (/\bdialog\.show(Open|Save|Message)Dialog\s*\(/.test(body)) count++;
-  if (/\bfs(?:Prom)?\.(readFile|writeFile|unlink|readdir|mkdir|rename)\b/.test(body)) count++;
-  if (/\bstore\.(get|set|delete)\s*\(/.test(body)) count++;
+  if (/\bdialog\.show(?:OpenDialog|SaveDialog|MessageBox)(?:Sync)?\s*\(/.test(body)) count++;
+  if (/\bfs(?:Prom|Promises)?\.(readFile|writeFile|unlink|rm|readdir|rename)(?:Sync)?\b/.test(body)) {
+    count++;
+  }
+  if (/\bstore\.(get|set|delete|has)\s*\(/.test(body)) count++;
   return count > 1;
 }
 
@@ -489,6 +491,351 @@ export function tryAutoPortHandler(
         `Ok(json!(Path::new(p).exists()))`,
       ],
     };
+  }
+
+  // 11. nativeTheme.shouldUseDarkColors
+  if (/\bnativeTheme\.shouldUseDarkColors\b/.test(body) && body.length < 240) {
+    return {
+      pattern: "nativeTheme.shouldUseDarkColors",
+      needsApp: false,
+      needsWindow: true,
+      uses: [],
+      bodyLines: [
+        `let _ = payload;`,
+        `Ok(json!(matches!(window.theme(), Ok(tauri::Theme::Dark))))`,
+      ],
+    };
+  }
+
+  // 12. Pure UTF-8 fs.readFile / fs.readFileSync (direct path arg, no custom transforms)
+  if (
+    /\bfs(?:Prom|Promises)?\.readFile(?:Sync)?\s*\(\s*[A-Za-z_$][A-Za-z0-9_$.]*\s*(?:,|\))/.test(body) &&
+    !/\bbase64\b|\bBuffer\b|\bwriteFile|\breaddir|\bunlink|\bpath\.(?:join|basename|resolve)\s*\(|\bJSON\.parse\b/.test(body) &&
+    body.length < 340
+  ) {
+    return {
+      pattern: "fs.readFile",
+      needsApp: false,
+      needsWindow: false,
+      uses: [],
+      bodyLines: [
+        `let p = payload`,
+        `    .as_ref()`,
+        `    .and_then(|v| {`,
+        `        v.as_str()`,
+        `            .or_else(|| v.get("path").and_then(|x| x.as_str()))`,
+        `            .or_else(|| v.get("file").and_then(|x| x.as_str()))`,
+        `            .or_else(|| v.get("filePath").and_then(|x| x.as_str()))`,
+        `    })`,
+        `    .ok_or_else(|| "missing file path".to_string())?;`,
+        `let content = std::fs::read_to_string(p).map_err(|e| e.to_string())?;`,
+        `Ok(json!(content))`,
+      ],
+    };
+  }
+
+  // 13. Pure UTF-8 fs.writeFile / fs.writeFileSync (direct path arg)
+  if (
+    /\bfs(?:Prom|Promises)?\.writeFile(?:Sync)?\s*\(\s*[A-Za-z_$][A-Za-z0-9_$.]*\s*,/.test(body) &&
+    !/\bbase64\b|\bBuffer\b|\breadFile|\breaddir|\bpath\.(?:join|basename|resolve)\s*\(|\bJSON\.stringify\b/.test(body) &&
+    body.length < 380
+  ) {
+    return {
+      pattern: "fs.writeFile",
+      needsApp: false,
+      needsWindow: false,
+      uses: ["use std::path::Path;"],
+      bodyLines: [
+        `let (p, content) = payload`,
+        `    .as_ref()`,
+        `    .and_then(|v| {`,
+        `        if let Some(arr) = v.as_array() {`,
+        `            Some((arr.first()?.as_str()?, arr.get(1)?.as_str()?))`,
+        `        } else {`,
+        `            let path = v`,
+        `                .get("path")`,
+        `                .or_else(|| v.get("file"))`,
+        `                .or_else(|| v.get("filePath"))`,
+        `                .and_then(|x| x.as_str())?;`,
+        `            let text = v`,
+        `                .get("content")`,
+        `                .or_else(|| v.get("data"))`,
+        `                .or_else(|| v.get("text"))`,
+        `                .and_then(|x| x.as_str())?;`,
+        `            Some((path, text))`,
+        `        }`,
+        `    })`,
+        `    .ok_or_else(|| "missing path or content".to_string())?;`,
+        `if let Some(parent) = Path::new(p).parent() {`,
+        `    if !parent.as_os_str().is_empty() {`,
+        `        let _ = std::fs::create_dir_all(parent);`,
+        `    }`,
+        `}`,
+        `std::fs::write(p, content).map_err(|e| e.to_string())?;`,
+        `Ok(json!({ "ok": true }))`,
+      ],
+    };
+  }
+
+  // 14. Pure fs.readdir / fs.readdirSync (direct path arg, no custom filter/map)
+  if (
+    /\bfs(?:Prom|Promises)?\.readdir(?:Sync)?\s*\(\s*[A-Za-z_$][A-Za-z0-9_$.]*\s*(?:,|\))/.test(body) &&
+    !/\bwithFileTypes\b|\.filter\s*\(|\.map\s*\(|\breadFile|\bwriteFile|\bpath\.(?:join|resolve)\s*\(/.test(body) &&
+    body.length < 300
+  ) {
+    return {
+      pattern: "fs.readdir",
+      needsApp: false,
+      needsWindow: false,
+      uses: [],
+      bodyLines: [
+        `let p = payload`,
+        `    .as_ref()`,
+        `    .and_then(|v| {`,
+        `        v.as_str()`,
+        `            .or_else(|| v.get("path").and_then(|x| x.as_str()))`,
+        `            .or_else(|| v.get("dir").and_then(|x| x.as_str()))`,
+        `    })`,
+        `    .ok_or_else(|| "missing directory path".to_string())?;`,
+        `let mut entries: Vec<String> = std::fs::read_dir(p)`,
+        `    .map_err(|e| e.to_string())?`,
+        `    .filter_map(|e| e.ok().map(|entry| entry.file_name().to_string_lossy().to_string()))`,
+        `    .collect();`,
+        `entries.sort();`,
+        `Ok(json!(entries))`,
+      ],
+    };
+  }
+
+  // 15. Pure fs.mkdir / fs.mkdirSync (direct path arg)
+  if (
+    /\bfs(?:Prom|Promises)?\.mkdir(?:Sync)?\s*\(\s*[A-Za-z_$][A-Za-z0-9_$.]*\s*(?:,|\))/.test(body) &&
+    !/\bwriteFile|\breadFile|\bpath\.(?:join|resolve)\s*\(/.test(body) &&
+    body.length < 260
+  ) {
+    return {
+      pattern: "fs.mkdir",
+      needsApp: false,
+      needsWindow: false,
+      uses: [],
+      bodyLines: [
+        `let p = payload`,
+        `    .as_ref()`,
+        `    .and_then(|v| v.as_str().or_else(|| v.get("path").and_then(|x| x.as_str())))`,
+        `    .ok_or_else(|| "missing directory path".to_string())?;`,
+        `std::fs::create_dir_all(p).map_err(|e| e.to_string())?;`,
+        `Ok(json!(true))`,
+      ],
+    };
+  }
+
+  // 16. Pure fs.unlink / fs.rm (direct path arg)
+  if (
+    /\bfs(?:Prom|Promises)?\.(?:unlink|rm)(?:Sync)?\s*\(\s*[A-Za-z_$][A-Za-z0-9_$.]*\s*(?:,|\))/.test(body) &&
+    !/\bwriteFile|\breadFile|\bpath\.(?:join|basename|resolve)\s*\(/.test(body) &&
+    body.length < 280
+  ) {
+    return {
+      pattern: "fs.unlink",
+      needsApp: false,
+      needsWindow: false,
+      uses: ["use std::path::Path;"],
+      bodyLines: [
+        `let p = payload`,
+        `    .as_ref()`,
+        `    .and_then(|v| {`,
+        `        v.as_str()`,
+        `            .or_else(|| v.get("path").and_then(|x| x.as_str()))`,
+        `            .or_else(|| v.get("file").and_then(|x| x.as_str()))`,
+        `    })`,
+        `    .ok_or_else(|| "missing file path".to_string())?;`,
+        `if Path::new(p).is_dir() {`,
+        `    std::fs::remove_dir_all(p).map_err(|e| e.to_string())?;`,
+        `} else {`,
+        `    std::fs::remove_file(p).map_err(|e| e.to_string())?;`,
+        `}`,
+        `Ok(json!(true))`,
+      ],
+    };
+  }
+
+  // 17. dialog.showOpenDialog / showSaveDialog / showMessageBox
+  if (
+    /\bdialog\.showOpenDialog(?:Sync)?\s*\(/.test(body) &&
+    !/\bfs(?:Prom|Promises)?\./.test(body) &&
+    plugins.has("tauri-plugin-dialog") &&
+    body.length < 520
+  ) {
+    const multi = /multiSelections/.test(body);
+    return {
+      pattern: "dialog.showOpenDialog",
+      needsApp: true,
+      needsWindow: false,
+      uses: ["use tauri_plugin_dialog::DialogExt;"],
+      bodyLines: multi
+        ? [
+            `let _ = payload;`,
+            `let picked = app.dialog().file().blocking_pick_files();`,
+            `let paths: Vec<String> = picked`,
+            `    .unwrap_or_default()`,
+            `    .into_iter()`,
+            `    .map(|p| p.to_string())`,
+            `    .collect();`,
+            `Ok(json!({ "canceled": paths.is_empty(), "filePaths": paths }))`,
+          ]
+        : [
+            `let _ = payload;`,
+            `let picked = app.dialog().file().blocking_pick_file();`,
+            `let paths: Vec<String> = picked.into_iter().map(|p| p.to_string()).collect();`,
+            `Ok(json!({ "canceled": paths.is_empty(), "filePaths": paths }))`,
+          ],
+    };
+  }
+
+  if (
+    /\bdialog\.showSaveDialog(?:Sync)?\s*\(/.test(body) &&
+    !/\bfs(?:Prom|Promises)?\./.test(body) &&
+    plugins.has("tauri-plugin-dialog") &&
+    body.length < 520
+  ) {
+    return {
+      pattern: "dialog.showSaveDialog",
+      needsApp: true,
+      needsWindow: false,
+      uses: ["use tauri_plugin_dialog::DialogExt;"],
+      bodyLines: [
+        `let _ = payload;`,
+        `let picked = app.dialog().file().blocking_save_file();`,
+        `let file_path = picked.map(|p| p.to_string());`,
+        `Ok(json!({ "canceled": file_path.is_none(), "filePath": file_path }))`,
+      ],
+    };
+  }
+
+  if (
+    /\bdialog\.showMessageBox(?:Sync)?\s*\(/.test(body) &&
+    !/\bfs(?:Prom|Promises)?\./.test(body) &&
+    plugins.has("tauri-plugin-dialog") &&
+    body.length < 520
+  ) {
+    return {
+      pattern: "dialog.showMessageBox",
+      needsApp: true,
+      needsWindow: false,
+      uses: ["use tauri_plugin_dialog::DialogExt;"],
+      bodyLines: [
+        `let msg = payload`,
+        `    .as_ref()`,
+        `    .and_then(|v| v.as_str().or_else(|| v.get("message").and_then(|m| m.as_str())))`,
+        `    .unwrap_or("");`,
+        `let title = payload`,
+        `    .as_ref()`,
+        `    .and_then(|v| v.get("title").and_then(|t| t.as_str()))`,
+        `    .unwrap_or("");`,
+        `let mut builder = app.dialog().message(msg);`,
+        `if !title.is_empty() {`,
+        `    builder = builder.title(title);`,
+        `}`,
+        `builder.blocking_show();`,
+        `Ok(json!({ "response": 0 }))`,
+      ],
+    };
+  }
+
+  // 18. Pure 1:1 electron-store handlers: store.get(key) / store.set(key, val) / store.delete(key) / store.has(key)
+  if (
+    plugins.has("tauri-plugin-store") &&
+    body.length < 320 &&
+    !/\breturn\s*\{|\bos\.|\bfs(?:Prom|Promises)?\./.test(body)
+  ) {
+    if (
+      /\bstore\.get\s*\(\s*[A-Za-z_$][A-Za-z0-9_$.]*\s*(?:,|\))/.test(body) &&
+      !/\bstore\.(?:set|delete|has)\s*\(/.test(body)
+    ) {
+      return {
+        pattern: "store.get",
+        needsApp: true,
+        needsWindow: false,
+        uses: ["use tauri_plugin_store::StoreExt;"],
+        bodyLines: [
+          `let key = payload`,
+          `    .as_ref()`,
+          `    .and_then(|v| v.as_str().or_else(|| v.get("key").and_then(|k| k.as_str())))`,
+          `    .ok_or_else(|| "missing store key".to_string())?;`,
+          `let store = app.store("store.json").map_err(|e| e.to_string())?;`,
+          `Ok(store.get(key).unwrap_or(Value::Null))`,
+        ],
+      };
+    }
+    if (
+      /\bstore\.set\s*\(\s*[A-Za-z_$][A-Za-z0-9_$.]*\s*,/.test(body) &&
+      !/\bstore\.(?:get|delete|has)\s*\(/.test(body)
+    ) {
+      return {
+        pattern: "store.set",
+        needsApp: true,
+        needsWindow: false,
+        uses: ["use tauri_plugin_store::StoreExt;"],
+        bodyLines: [
+          `let (key, val) = payload`,
+          `    .as_ref()`,
+          `    .and_then(|v| {`,
+          `        if let Some(arr) = v.as_array() {`,
+          `            Some((arr.first()?.as_str()?.to_string(), arr.get(1)?.clone()))`,
+          `        } else {`,
+          `            let k = v.get("key").and_then(|x| x.as_str())?.to_string();`,
+          `            let val = v.get("value").cloned().unwrap_or(Value::Null);`,
+          `            Some((k, val))`,
+          `        }`,
+          `    })`,
+          `    .ok_or_else(|| "missing store key or value".to_string())?;`,
+          `let store = app.store("store.json").map_err(|e| e.to_string())?;`,
+          `store.set(key, val);`,
+          `store.save().map_err(|e| e.to_string())?;`,
+          `Ok(json!(true))`,
+        ],
+      };
+    }
+    if (
+      /\bstore\.delete\s*\(\s*[A-Za-z_$][A-Za-z0-9_$.]*\s*\)/.test(body) &&
+      !/\bstore\.(?:get|set|has)\s*\(/.test(body)
+    ) {
+      return {
+        pattern: "store.delete",
+        needsApp: true,
+        needsWindow: false,
+        uses: ["use tauri_plugin_store::StoreExt;"],
+        bodyLines: [
+          `let key = payload`,
+          `    .as_ref()`,
+          `    .and_then(|v| v.as_str().or_else(|| v.get("key").and_then(|k| k.as_str())))`,
+          `    .ok_or_else(|| "missing store key".to_string())?;`,
+          `let store = app.store("store.json").map_err(|e| e.to_string())?;`,
+          `let removed = store.delete(key);`,
+          `store.save().map_err(|e| e.to_string())?;`,
+          `Ok(json!(removed))`,
+        ],
+      };
+    }
+    if (
+      /\bstore\.has\s*\(\s*[A-Za-z_$][A-Za-z0-9_$.]*\s*\)/.test(body) &&
+      !/\bstore\.(?:get|set|delete)\s*\(/.test(body)
+    ) {
+      return {
+        pattern: "store.has",
+        needsApp: true,
+        needsWindow: false,
+        uses: ["use tauri_plugin_store::StoreExt;"],
+        bodyLines: [
+          `let key = payload`,
+          `    .as_ref()`,
+          `    .and_then(|v| v.as_str().or_else(|| v.get("key").and_then(|k| k.as_str())))`,
+          `    .ok_or_else(|| "missing store key".to_string())?;`,
+          `let store = app.store("store.json").map_err(|e| e.to_string())?;`,
+          `Ok(json!(store.has(key)))`,
+        ],
+      };
+    }
   }
 
   return null;

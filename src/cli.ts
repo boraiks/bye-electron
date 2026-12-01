@@ -52,6 +52,7 @@ Options:
   --candidate <file>        Path to Tauri replay results JSON/JSONL for verify
   --runner <command>        Command that runs Tauri replay before verify
   --ignore-keys <a,b>       Comma-separated JSON keys to ignore during verify
+  --replay                  Run Rust IPC replay test (cargo test --test bye_electron_replay)
   --cargo-check             Run cargo check on src-tauri/Cargo.toml during verify
   --strict                  Exit with code 2 unless verify verdict is VERIFIED
   --run                     Launch Electron & Tauri binaries to measure live RAM/launch
@@ -244,6 +245,7 @@ function main(argv: string[]): number {
       ignoreKeys: ignoreRaw
         ? ignoreRaw.split(",").map((s) => s.trim()).filter(Boolean)
         : undefined,
+      replay: rest.includes("--replay"),
       cargoCheck: rest.includes("--cargo-check"),
       strict,
     });

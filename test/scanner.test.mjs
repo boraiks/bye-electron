@@ -61,7 +61,7 @@ test("scanner catches high-risk legacy Electron patterns and native addons", () 
       join(dir, "main.js"),
       `
 const { BrowserWindow, ipcMain, session } = require("electron");
-const dynamicCh = "dyn:ch";
+function getDynamicCh() { return process.env.CH || "dyn:ch"; }
 new BrowserWindow({
   webPreferences: {
     nodeIntegration: true,
@@ -69,7 +69,7 @@ new BrowserWindow({
   }
 });
 // commented out ipcMain.handle("fake:comment", () => {})
-ipcMain.handle(dynamicCh, () => 1);
+ipcMain.handle(getDynamicCh(), () => 1);
 ipcMain.on("sync:get", (e) => { e.returnValue = 42; });
 session.defaultSession.webRequest.onBeforeSendHeaders(() => {});
 `
@@ -200,6 +200,86 @@ ipcMain.handle("ping", () => "pong");
     assert.match(libRs, /\.register_uri_scheme_protocol\("myapp"/);
     const conf = JSON.parse(readFileSync(join(dir, "src-tauri", "tauri.conf.json"), "utf8"));
     assert.equal(conf.app.windows[0].additionalBrowserArgs, "--disable-background-networking");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("scanner resolves constant/enum IPC channels, native crates, and electron-builder config", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bye-electron-const-builder-"));
+  try {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "const-app",
+        version: "1.5.0",
+        main: "main.js",
+        dependencies: {
+          chokidar: "^4.0.0",
+          "auto-launch": "^5.0.6",
+          bcrypt: "^5.1.1",
+          usb: "^2.13.0",
+        },
+        devDependencies: { electron: "^34.0.0" },
+        build: {
+          appId: "com.example.constapp",
+          productName: "Const App",
+          files: ["**/*", "!**/*.map", "!**/WEB-INF/**"],
+          fileAssociations: [
+            { ext: ["md", "txt"], name: "Document", mimeType: "text/plain", role: "Editor" },
+          ],
+        },
+      })
+    );
+    writeFileSync(
+      join(dir, "channels.ts"),
+      `
+export const PING_CH = "app:ping";
+export const CHANNELS = { SAVE: "doc:save", LOAD: "doc:load" } as const;
+export enum Ipc { THEME = "ui:theme" }
+`
+    );
+    writeFileSync(
+      join(dir, "main.js"),
+      `
+const { app, ipcMain } = require("electron");
+app.requestSingleInstanceLock();
+ipcMain.handle(PING_CH, () => "pong");
+ipcMain.handle(CHANNELS.SAVE, () => true);
+ipcMain.handle(Ipc.THEME, () => false);
+`
+    );
+    writeFileSync(
+      join(dir, "preload.js"),
+      `
+const { contextBridge, ipcRenderer } = require("electron");
+contextBridge.exposeInMainWorld("api", {
+  ping: () => ipcRenderer.invoke(PING_CH),
+  save: (d) => ipcRenderer.invoke(CHANNELS.SAVE, d),
+  theme: () => ipcRenderer.invoke(Ipc.THEME),
+});
+`
+    );
+
+    const report = runScan(dir);
+    const chNames = report.ipcChannels.map((c) => c.channel);
+    assert.deepEqual(chNames, ["app:ping", "doc:save", "ui:theme"]);
+    assert.equal(report.dynamicIpcWarnings.length, 0);
+    assert.ok(report.ipcChannels.every((c) => c.matched));
+    assert.ok(report.recommendedPlugins.includes("tauri-plugin-autostart"));
+    assert.ok(report.recommendedPlugins.includes("tauri-plugin-single-instance"));
+
+    const apis = new Set(report.apiMappings.map((m) => m.api));
+    assert.ok(apis.has("pkg:chokidar"));
+    assert.ok(apis.has("pkg:bcrypt"));
+    assert.ok(apis.has("pkg:usb"));
+    assert.ok(apis.has("electron.app.singleInstance"));
+
+    assert.ok(report.builderConfig);
+    assert.equal(report.builderConfig.appId, "com.example.constapp");
+    assert.equal(report.builderConfig.productName, "Const App");
+    assert.deepEqual(report.builderConfig.fileAssociations[0].ext, ["md", "txt"]);
+    assert.deepEqual(report.builderConfig.excludePatterns, ["**/*.map", "**/WEB-INF/**"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

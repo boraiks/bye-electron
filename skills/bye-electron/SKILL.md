@@ -8,10 +8,10 @@ description: Migrate an Electron desktop app to Tauri v2 piece by piece using de
 Always follow the verified migration loop strictly. Never rewrite an Electron app in one shot.
 
 ## Available CLI Commands and MCP Tools
-- `bye-electron scan . --write` (`bye_electron_scan`) - Static Electron IPC, multiplexed sub-action, preload bridge, API, and readiness scan.
+- `bye-electron scan . --write` (`bye_electron_scan`) - Static Electron IPC (including constant/enum channels), multiplexed sub-actions, preload bridge, API/native crate mappings, `electron-builder` config, and readiness scan.
 - `bye-electron record . --cmd "npm start"` (`bye_electron_record`) - Capture golden IPC recordings (CJS + ESM) and Electron RAM/size/launch baseline.
-- `bye-electron scaffold .` (`bye_electron_scaffold`) - Generate `src-tauri/` (Tauri v2, plugins, capabilities, placeholder PNG/ICO icons, `[profile.release]` size profile), deterministically auto-port standard Electron handlers (`shell.openExternal`, `clipboard`, `app.getPath`/`quit`, window controls, `path.dirname`) to Rust, leave custom handlers as `UNIMPLEMENTED` stubs, and write `electron-shim.js`.
-- `bye-electron verify . --cargo-check --strict` (`bye_electron_verify`) - Audit Rust command implementation progress (rejecting `UNIMPLEMENTED`, `todo!()`, `unimplemented!()`, and `panic!("not implemented")` stubs, plus counting `unsafe` blocks), validate Tauri configs, replay golden IPC calls for JSON parity, and run `cargo check`.
+- `bye-electron scaffold .` (`bye_electron_scaffold`) - Generate `src-tauri/` (Tauri v2, plugins, capabilities, `electron-builder` `appId`/`fileAssociations`, placeholder PNG/ICO icons, `opt-level = "z"` release profile, `tests/bye_electron_replay.rs` harness), deterministically auto-port standard Electron handlers (`shell`, `clipboard`, `app`, window controls, `nativeTheme`, `path.dirname`, pure `fs`, `dialog`, `electron-store`) to Rust, leave custom handlers as `UNIMPLEMENTED` stubs, and write `electron-shim.js`.
+- `bye-electron verify . --replay --cargo-check --strict` (`bye_electron_verify`) - Audit Rust command implementation progress (rejecting `UNIMPLEMENTED`, `todo!()`, `unimplemented!()`, and `panic!("not implemented")` stubs, plus counting `unsafe` blocks), validate Tauri configs, run the built-in Rust replay test (`--replay`) for deep-JSON IPC parity, and run `cargo check`.
 - `bye-electron bench . --run --card bench.svg` (`bye_electron_bench`) - Launch Electron and the compiled Tauri v2 binary across multiple trials to measure real OS process-tree RAM (including WebView children), binary size, and cold launch medians, exporting an SVG card.
 
 ## Step-by-Step Rules

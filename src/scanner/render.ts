@@ -87,6 +87,21 @@ export function renderScanReport(report: ScanReport, planPath: string | null): s
     lines.push(`  ${report.customSchemes.join(", ")} -> tauri::Builder::register_uri_scheme_protocol`);
   }
 
+  if (report.builderConfig) {
+    const bc = report.builderConfig;
+    const parts: string[] = [];
+    if (bc.appId) parts.push(`appId=${bc.appId}`);
+    if (bc.fileAssociations.length > 0) {
+      const exts = bc.fileAssociations.flatMap((a) => a.ext.map((e) => `.${e}`));
+      parts.push(`fileAssociations=${exts.join(",")}`);
+    }
+    if (bc.excludePatterns.length > 0) {
+      parts.push(`${bc.excludePatterns.length} exclude rule(s)`);
+    }
+    lines.push(`Builder Config (${bc.source})`);
+    lines.push(`  ${parts.join(" | ") || "detected"}`);
+  }
+
   if (report.risks.length > 0) {
     lines.push("");
     lines.push(`Risks & Blockers (${report.risks.length})`);

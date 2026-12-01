@@ -97,6 +97,10 @@ const TOOL_DEFINITIONS = [
           items: { type: "string" },
           description: "Extra volatile JSON keys to ignore during parity diff.",
         },
+        replay: {
+          type: "boolean",
+          description: "Run built-in Rust IPC replay test (cargo test --test bye_electron_replay) before diffing.",
+        },
         cargoCheck: {
           type: "boolean",
           description: "Run cargo check on src-tauri/Cargo.toml.",
@@ -167,6 +171,7 @@ function callTool(name: string, args: Record<string, unknown>): unknown {
         ignoreKeys: Array.isArray(args.ignoreKeys)
           ? args.ignoreKeys.filter((k): k is string => typeof k === "string")
           : undefined,
+        replay: Boolean(args.replay),
         cargoCheck: Boolean(args.cargoCheck),
       });
     case "bye_electron_bench":

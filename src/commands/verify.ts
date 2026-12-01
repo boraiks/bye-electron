@@ -36,6 +36,17 @@ export function renderVerifyReport(report: VerifyReport): string {
     lines.push("IPC Parity   : no .bye-electron/recordings.json yet (run bye-electron record)");
   }
 
+  if (report.rustReplay?.ran) {
+    lines.push(`Rust Replay  : ${report.rustReplay.passed ? "PASSED" : "FAILED"}`);
+    if (!report.rustReplay.passed && report.rustReplay.output) {
+      lines.push("");
+      lines.push("Rust Replay Output");
+      for (const l of report.rustReplay.output.split(/\r?\n/).slice(-12)) {
+        lines.push(`  ${l}`);
+      }
+    }
+  }
+
   if (report.cargoCheck.ran) {
     lines.push(`Cargo Check  : ${report.cargoCheck.passed ? "PASSED" : "FAILED"}`);
     if (!report.cargoCheck.passed && report.cargoCheck.output) {

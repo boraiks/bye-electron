@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { scanApisAndPackages } from "./apis.js";
+import { extractBuilderConfig } from "./builder.js";
 import { collectSourceFiles, lineNumberAt, type ScannedFile } from "./files.js";
 import { extractIpcAndBridge } from "./ipc.js";
 import type {
@@ -16,6 +17,7 @@ interface RawPackageJson {
   name?: string;
   version?: string;
   main?: string;
+  build?: unknown;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
 }
@@ -174,6 +176,7 @@ export function analyzeProject(targetDir: string): ScanReport {
 
   const ipc = extractIpcAndBridge(files);
   const apiScan = scanApisAndPackages(files, allDeps);
+  const builderConfig = extractBuilderConfig(absDir, pkg.build);
 
   const risks: RiskFinding[] = [];
 
@@ -356,6 +359,7 @@ export function analyzeProject(targetDir: string): ScanReport {
     bridgeBindings: ipc.bridgeBindings,
     apiMappings: apiScan.mappings,
     customSchemes: apiScan.customSchemes,
+    builderConfig,
     recommendedPlugins: [...plugins].sort(),
     recommendedCapabilities: [...capabilities].sort(),
     risks,

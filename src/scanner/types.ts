@@ -74,6 +74,22 @@ export interface ReadinessScore {
   deductions: Array<{ reason: string; points: number }>;
 }
 
+export interface FileAssociation {
+  ext: string[];
+  name?: string;
+  description?: string;
+  mimeType?: string;
+  role?: string;
+}
+
+export interface BuilderConfig {
+  source: string;
+  appId: string | null;
+  productName: string | null;
+  fileAssociations: FileAssociation[];
+  excludePatterns: string[];
+}
+
 export interface ScanReport {
   schemaVersion: "0.1";
   generatedAt: string;
@@ -85,6 +101,7 @@ export interface ScanReport {
   bridgeBindings: BridgeBinding[];
   apiMappings: ApiMapping[];
   customSchemes: string[];
+  builderConfig: BuilderConfig | null;
   recommendedPlugins: string[];
   recommendedCapabilities: string[];
   risks: RiskFinding[];

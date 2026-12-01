@@ -29,6 +29,7 @@ export interface VerifyOptions {
   candidateFile?: string;
   runnerCommand?: string;
   ignoreKeys?: string[];
+  replay?: boolean;
   cargoCheck?: boolean;
   strict?: boolean;
 }
@@ -58,6 +59,11 @@ export interface VerifyReport {
     missing: number;
     parityPercent: number | null;
     cases: ReplayCaseResult[];
+  };
+  rustReplay: {
+    ran: boolean;
+    passed: boolean | null;
+    output: string | null;
   };
   cargoCheck: {
     ran: boolean;

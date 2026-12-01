@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { RecordingBundle } from "../record/types.js";
+import { buildReplayTestRs, REPLAY_HARNESS_MARKER } from "../scaffold/replay.js";
+import { toCrateName } from "../scaffold/tauri.js";
 import { analyzeProject } from "../scanner/analyze.js";
 import type { ScanReport } from "../scanner/types.js";
 import type {
@@ -83,7 +85,7 @@ function loadPlanOrScan(rootDir: string): ScanReport {
 }
 
 function extractRustFnBody(source: string, fnName: string): string | null {
-  const fnRe = new RegExp(`\\bfn\\s+${fnName}\\s*\\(`);
+  const fnRe = new RegExp(`\\bfn\\s+${fnName}\\s*(?:<[^>]*>)?\\s*\\(`);
   const match = source.match(fnRe);
   if (!match || match.index === undefined) return null;
   const openBrace = source.indexOf("{", match.index + match[0].length);
@@ -173,7 +175,7 @@ function auditRustPort(rootDir: string, plan: ScanReport): {
       );
 
     const autoPortRe = new RegExp(
-      `//\\s*auto-ported by bye-electron[^\\n]*\\n(?://[^\\n]*\\n)?(?:#\\[tauri::command\\]\\s*\\n)?(?:pub\\s+)?(?:async\\s+)?fn\\s+${escapeRe(ch.rustCommand)}\\s*\\(`
+      `//\\s*auto-ported by bye-electron[^\\n]*\\n(?://[^\\n]*\\n)?(?:#\\[tauri::command\\]\\s*\\n)?(?:pub\\s+)?(?:async\\s+)?fn\\s+${escapeRe(ch.rustCommand)}\\s*(?:<[^>]*>)?\\s*\\(`
     );
     const autoPorted = autoPortRe.test(combinedRust);
 
@@ -230,6 +232,105 @@ function loadCandidateResults(candidatePath: string): CandidateReplayRow[] | nul
   return rows;
 }
 
+function resolveCargoEnv(srcTauriDir: string): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  if (process.platform !== "win32" || env.RUSTUP_TOOLCHAIN) {
+    return env;
+  }
+  const tcPath = resolve(srcTauriDir, "rust-toolchain.toml");
+  const tcContent = existsSync(tcPath) ? readFileSync(tcPath, "utf8") : "";
+  if (tcContent.includes("msvc")) {
+    return env;
+  }
+  // If default host is gnu on Windows but MSVC toolchain is installed, prefer MSVC to avoid missing dlltool.exe
+  const listRes = spawnSync("rustup", ["toolchain", "list"], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  if (
+    listRes.status === 0 &&
+    listRes.stdout.includes("windows-gnu (active") &&
+    listRes.stdout.includes("stable-x86_64-pc-windows-msvc")
+  ) {
+    env.RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-msvc";
+  }
+  return env;
+}
+
+function readCrateNameFromCargoToml(cargoTomlPath: string, fallbackAppName: string): string {
+  try {
+    const raw = readFileSync(cargoTomlPath, "utf8");
+    const libMatch = raw.match(/\[lib\][\s\S]*?name\s*=\s*"([^"]+)"/);
+    if (libMatch) {
+      return libMatch[1].replace(/_lib$/, "");
+    }
+    const pkgMatch = raw.match(/\[package\][\s\S]*?name\s*=\s*"([^"]+)"/);
+    if (pkgMatch) {
+      return pkgMatch[1];
+    }
+  } catch {
+    // fallback
+  }
+  return toCrateName(fallbackAppName);
+}
+
+function runConfigChecks(srcTauriDir: string): VerifyReport["configChecks"] {
+  const warnings: string[] = [];
+  let tauriConfValid = false;
+  let capabilitiesValid = false;
+  let shimWiredInHtml: boolean | null = null;
+
+  const confPath = resolve(srcTauriDir, "tauri.conf.json");
+  let frontendDist: string | null = null;
+  if (existsSync(confPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(confPath, "utf8")) as {
+        build?: { frontendDist?: string };
+      };
+      tauriConfValid = true;
+      if (typeof parsed.build?.frontendDist === "string") {
+        frontendDist = parsed.build.frontendDist;
+      }
+    } catch {
+      warnings.push("src-tauri/tauri.conf.json is not valid JSON.");
+    }
+  } else {
+    warnings.push("src-tauri/tauri.conf.json is missing.");
+  }
+
+  const capPath = resolve(srcTauriDir, "capabilities", "default.json");
+  if (existsSync(capPath)) {
+    try {
+      const cap = JSON.parse(readFileSync(capPath, "utf8")) as {
+        permissions?: unknown;
+      };
+      capabilitiesValid = Array.isArray(cap.permissions);
+      if (!capabilitiesValid) {
+        warnings.push("src-tauri/capabilities/default.json is missing a permissions array.");
+      }
+    } catch {
+      warnings.push("src-tauri/capabilities/default.json is not valid JSON.");
+    }
+  } else {
+    warnings.push("src-tauri/capabilities/default.json is missing.");
+  }
+
+  if (frontendDist) {
+    const indexPath = resolve(srcTauriDir, frontendDist, "index.html");
+    if (existsSync(indexPath)) {
+      const html = readFileSync(indexPath, "utf8");
+      shimWiredInHtml = html.includes("electron-shim.js");
+      if (!shimWiredInHtml) {
+        warnings.push(
+          `index.html in ${frontendDist} does not include <script src="./electron-shim.js"></script> yet.`
+        );
+      }
+    }
+  }
+
+  return { tauriConfValid, capabilitiesValid, shimWiredInHtml, warnings };
+}
+
 export function runVerify(options: VerifyOptions): VerifyReport {
   const rootDir = resolve(options.targetDir);
   const plan = loadPlanOrScan(rootDir);
@@ -244,11 +345,64 @@ export function runVerify(options: VerifyOptions): VerifyReport {
   const percentImplemented =
     totalCommands === 0 ? 100 : Math.round((implementedCommands / totalCommands) * 1000) / 10;
 
+  const srcTauriDir = resolve(rootDir, "src-tauri");
+  const cargoToml = resolve(srcTauriDir, "Cargo.toml");
+
   // Replay recorded IPC calls against candidate Tauri results if present
   const recordingsPath = resolve(rootDir, ".bye-electron", "recordings.json");
   const candidatePath = options.candidateFile
     ? resolve(rootDir, options.candidateFile)
     : resolve(rootDir, ".bye-electron", "tauri-results.jsonl");
+
+  const rustReplay = {
+    ran: false,
+    passed: null as boolean | null,
+    output: null as string | null,
+  };
+
+  if (options.replay && existsSync(cargoToml) && existsSync(recordingsPath)) {
+    const commandsRsPath = resolve(srcTauriDir, "src", "commands.rs");
+    const replayTestPath = resolve(srcTauriDir, "tests", "bye_electron_replay.rs");
+    const shouldRefreshHarness =
+      !existsSync(replayTestPath) ||
+      readFileSync(replayTestPath, "utf8").startsWith(REPLAY_HARNESS_MARKER);
+
+    if (shouldRefreshHarness && existsSync(commandsRsPath)) {
+      const crateName = readCrateNameFromCargoToml(cargoToml, appName);
+      const commandsSrc = readFileSync(commandsRsPath, "utf8");
+      const harnessSrc = buildReplayTestRs(
+        crateName,
+        plan.ipcChannels,
+        commandsSrc,
+        plan.recommendedPlugins
+      );
+      mkdirSync(resolve(srcTauriDir, "tests"), { recursive: true });
+      writeFileSync(replayTestPath, harnessSrc, "utf8");
+    }
+
+    rustReplay.ran = true;
+    const res = spawnSync(
+      "cargo",
+      ["test", "--test", "bye_electron_replay", "--", "--nocapture"],
+      {
+        cwd: srcTauriDir,
+        env: {
+          ...resolveCargoEnv(srcTauriDir),
+          BYE_ELECTRON_RECORDINGS: recordingsPath,
+          BYE_ELECTRON_CANDIDATE_OUT: candidatePath,
+        },
+        encoding: "utf8",
+        timeout: 300_000,
+      }
+    );
+    rustReplay.passed = res.status === 0;
+    const rawOut = ((res.stdout ?? "") + "\n" + (res.stderr ?? "")).trim();
+    const timedOut = (res.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
+    const suffix = timedOut
+      ? "\n[bye-electron] cargo test replay timed out after 300s (first-time crate build is cached; retry verify --replay)."
+      : "";
+    rustReplay.output = (rawOut + suffix).slice(-4000);
+  }
 
   if (options.runnerCommand) {
     spawnSync(options.runnerCommand, {
@@ -355,91 +509,7 @@ export function runVerify(options: VerifyOptions): VerifyReport {
     passed: null as boolean | null,
     output: null as string | null,
   };
-function resolveCargoEnv(srcTauriDir: string): NodeJS.ProcessEnv {
-  const env = { ...process.env };
-  if (process.platform !== "win32" || env.RUSTUP_TOOLCHAIN) {
-    return env;
-  }
-  const tcPath = resolve(srcTauriDir, "rust-toolchain.toml");
-  const tcContent = existsSync(tcPath) ? readFileSync(tcPath, "utf8") : "";
-  if (tcContent.includes("msvc")) {
-    return env;
-  }
-  // If default host is gnu on Windows but MSVC toolchain is installed, prefer MSVC to avoid missing dlltool.exe
-  const listRes = spawnSync("rustup", ["toolchain", "list"], {
-    encoding: "utf8",
-    timeout: 5000,
-  });
-  if (
-    listRes.status === 0 &&
-    listRes.stdout.includes("windows-gnu (active") &&
-    listRes.stdout.includes("stable-x86_64-pc-windows-msvc")
-  ) {
-    env.RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-msvc";
-  }
-  return env;
-}
-
-function runConfigChecks(srcTauriDir: string): VerifyReport["configChecks"] {
-  const warnings: string[] = [];
-  let tauriConfValid = false;
-  let capabilitiesValid = false;
-  let shimWiredInHtml: boolean | null = null;
-
-  const confPath = resolve(srcTauriDir, "tauri.conf.json");
-  let frontendDist: string | null = null;
-  if (existsSync(confPath)) {
-    try {
-      const parsed = JSON.parse(readFileSync(confPath, "utf8")) as {
-        build?: { frontendDist?: string };
-      };
-      tauriConfValid = true;
-      if (typeof parsed.build?.frontendDist === "string") {
-        frontendDist = parsed.build.frontendDist;
-      }
-    } catch {
-      warnings.push("src-tauri/tauri.conf.json is not valid JSON.");
-    }
-  } else {
-    warnings.push("src-tauri/tauri.conf.json is missing.");
-  }
-
-  const capPath = resolve(srcTauriDir, "capabilities", "default.json");
-  if (existsSync(capPath)) {
-    try {
-      const cap = JSON.parse(readFileSync(capPath, "utf8")) as {
-        permissions?: unknown;
-      };
-      capabilitiesValid = Array.isArray(cap.permissions);
-      if (!capabilitiesValid) {
-        warnings.push("src-tauri/capabilities/default.json is missing a permissions array.");
-      }
-    } catch {
-      warnings.push("src-tauri/capabilities/default.json is not valid JSON.");
-    }
-  } else {
-    warnings.push("src-tauri/capabilities/default.json is missing.");
-  }
-
-  if (frontendDist) {
-    const indexPath = resolve(srcTauriDir, frontendDist, "index.html");
-    if (existsSync(indexPath)) {
-      const html = readFileSync(indexPath, "utf8");
-      shimWiredInHtml = html.includes("electron-shim.js");
-      if (!shimWiredInHtml) {
-        warnings.push(
-          `index.html in ${frontendDist} does not include <script src="./electron-shim.js"></script> yet.`
-        );
-      }
-    }
-  }
-
-  return { tauriConfValid, capabilitiesValid, shimWiredInHtml, warnings };
-}
-
-  const srcTauriDir = resolve(rootDir, "src-tauri");
   const configChecks = runConfigChecks(srcTauriDir);
-  const cargoToml = resolve(srcTauriDir, "Cargo.toml");
   if (options.cargoCheck && existsSync(cargoToml)) {
     cargoCheck.ran = true;
     const res = spawnSync("cargo", ["check"], {
@@ -461,12 +531,13 @@ function runConfigChecks(srcTauriDir: string): VerifyReport["configChecks"] {
   const configBroken =
     audit.rustScaffoldPresent &&
     (!configChecks.tauriConfValid || !configChecks.capabilitiesValid);
-  if (failed > 0 || cargoCheck.passed === false || configBroken) {
+  if (failed > 0 || cargoCheck.passed === false || rustReplay.passed === false || configBroken) {
     verdict = "FAILED";
   } else if (
     audit.rustScaffoldPresent &&
     implementedCommands === totalCommands &&
     (!hasRecordings || (hasCandidateResults && missing === 0 && failed === 0)) &&
+    (!rustReplay.ran || rustReplay.passed === true) &&
     (!cargoCheck.ran || cargoCheck.passed === true)
   ) {
     verdict = "VERIFIED";
@@ -498,6 +569,7 @@ function runConfigChecks(srcTauriDir: string): VerifyReport["configChecks"] {
       parityPercent,
       cases,
     },
+    rustReplay,
     cargoCheck,
     configChecks,
     verdict,

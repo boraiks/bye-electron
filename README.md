@@ -76,9 +76,9 @@ bye-electron verify -> [VERIFIED] 28/28 implemented & registered | 3/3 (100%) IP
   </picture>
 </p>
 
-- **Deterministic scan & lowering:** Zero LLM API keys. Extracts IPC channels, `contextBridge` APIs, multiplexed `switch (args.action)` routers, capabilities, and blockers, and auto-ports standard handlers (`shell`, `clipboard`, `app`, window controls, `fs` checks, `path.dirname`) directly to Rust (`--no-autoport` for stubs only).
+- **Deterministic scan & lowering:** Zero LLM API keys. Extracts literal and constant/enum IPC channels, `contextBridge` APIs, multiplexed `switch (args.action)` routers, `electron-builder` `appId`/`fileAssociations`, capabilities, and native `.node` crate mappings, and auto-ports standard handlers (`shell`, `clipboard`, `app`, `nativeTheme`, window controls, pure `fs`, `dialog`, `electron-store`, `path.dirname`) directly to Rust (`--no-autoport` for stubs only).
 - **Non-breaking bridge:** Writes `electron-shim.js` (no-op under Electron; activates only under `window.__TAURI__`) supporting Promise and callback preload APIs plus `listenOnce`.
-- **Strict verification gate:** `record` captures live Electron IPC (CJS + ESM) via `NODE_OPTIONS`; `verify --cargo-check --strict` passes only when zero stubs remain, configs validate, `unsafe` blocks are audited, IPC payloads match under deep JSON diff, and `cargo check` succeeds.
+- **Strict verification gate:** `record` captures live Electron IPC (CJS + ESM) via `NODE_OPTIONS`; `verify --replay --cargo-check --strict` runs the generated Rust replay harness (`cargo test --test bye_electron_replay`) and passes only when zero stubs remain, configs validate, `unsafe` blocks are audited, IPC payloads match under deep JSON diff, and `cargo check` succeeds.
 - **Live OS benchmarking:** `bench . --run` walks the full OS process tree (`Win32_Process` / `ps`), including WebView child processes, across `--trials` runs.
 - **Scope & agents:** Covers standard desktop APIs, WebSockets (`tauri-plugin-websocket`), and custom `protocol.handle` schemes (`register_uri_scheme_protocol`); `BrowserView`/`WebContentsView` (`WebviewBuilder`) and native `.node` addons are flagged upfront. `setup` installs `SKILL.md` and merges the stdio MCP server into `.mcp.json`.
 
@@ -89,7 +89,7 @@ bye-electron verify -> [VERIFIED] 28/28 implemented & registered | 3/3 (100%) IP
 | `bye-electron scan [path]` | Static IPC, bridge, API, capability, and risk report | `--write`, `--json` |
 | `bye-electron record [path]` | Record live Electron IPC traffic (CJS + ESM) and baseline | `--cmd`, `--timeout`, `--json` |
 | `bye-electron scaffold [path]` | Generate `src-tauri/` v2, auto-port standard Rust handlers, write shim | `--frontend-dist`, `--dev-url`, `--toolchain`, `--browser-args`, `--no-autoport`, `--force`, `--dry-run` |
-| `bye-electron verify [path]` | Audit stubs/`unsafe`/configs, replay IPC parity, run `cargo check` | `--cargo-check`, `--strict`, `--candidate`, `--runner`, `--ignore-keys` |
+| `bye-electron verify [path]` | Audit stubs/`unsafe`/configs, run Rust IPC replay, run `cargo check` | `--replay`, `--cargo-check`, `--strict`, `--candidate`, `--runner`, `--ignore-keys` |
 | `bye-electron bench [path]` | Run live process-tree benchmark (`--run`) or compare & export SVG | `--run`, `--trials`, `--settle-ms`, `--card`, `--ram-label` |
 | `bye-electron setup [path]` | Install `SKILL.md` and merge `.mcp.json` for coding agents | `--global`, `--dry-run` |
 | `bye-electron mcp` | Start stdio JSON-RPC 2.0 MCP server (`5` tools) | stdio transport |

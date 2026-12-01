@@ -190,3 +190,90 @@ test("verify scans multi-file src-tauri/src/*.rs modules and fails on invalid ta
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("v0.2 autoport lowers fs/dialog/store/nativeTheme, migrates builder config, and generates Rust replay harness", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bye-electron-v02-"));
+  try {
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        name: "v02-unit",
+        version: "2.1.0",
+        main: "main.js",
+        dependencies: { "electron-store": "^9.0.0", "auto-launch": "^5.0.6" },
+        devDependencies: { electron: "^34.0.0" },
+        build: {
+          appId: "com.acme.v02unit",
+          productName: "V02 Unit",
+          fileAssociations: [{ ext: "note", name: "Note", mimeType: "text/plain" }],
+        },
+      })
+    );
+    writeFileSync(
+      join(dir, "main.js"),
+      `
+const { ipcMain, dialog, nativeTheme, app } = require("electron");
+const fs = require("node:fs");
+const Store = require("electron-store");
+const store = new Store();
+const CH = { READ: "f:read", WRITE: "f:write", LIST: "f:list", MK: "f:mk", RM: "f:rm" };
+app.requestSingleInstanceLock();
+ipcMain.handle(CH.READ, (_e, p) => fs.readFileSync(p, "utf8"));
+ipcMain.handle(CH.WRITE, (_e, p, c) => fs.writeFileSync(p, c, "utf8"));
+ipcMain.handle(CH.LIST, (_e, d) => fs.readdirSync(d));
+ipcMain.handle(CH.MK, (_e, d) => fs.mkdirSync(d, { recursive: true }));
+ipcMain.handle(CH.RM, (_e, p) => fs.unlinkSync(p));
+ipcMain.handle("ui:dark", () => nativeTheme.shouldUseDarkColors);
+ipcMain.handle("dlg:open", () => dialog.showOpenDialog({ properties: ["openFile"] }));
+ipcMain.handle("dlg:save", () => dialog.showSaveDialog({ title: "Save" }));
+ipcMain.handle("dlg:msg", (_e, o) => dialog.showMessageBox(o));
+ipcMain.handle("kv:get", (_e, k) => store.get(k));
+ipcMain.handle("kv:set", (_e, k, v) => store.set(k, v));
+ipcMain.handle("kv:del", (_e, k) => store.delete(k));
+ipcMain.handle("kv:has", (_e, k) => store.has(k));
+`
+    );
+
+    const scaf = scaffoldProject({ targetDir: dir });
+    assert.equal(scaf.autoPortedCommands.length, 13);
+    assert.equal(scaf.identifier, "com.acme.v02unit");
+    assert.equal(scaf.appName, "V02 Unit");
+
+    const conf = JSON.parse(readFileSync(join(dir, "src-tauri", "tauri.conf.json"), "utf8"));
+    assert.equal(conf.identifier, "com.acme.v02unit");
+    assert.equal(conf.productName, "V02 Unit");
+    assert.deepEqual(conf.bundle.fileAssociations[0].ext, ["note"]);
+
+    const cargo = readFileSync(join(dir, "src-tauri", "Cargo.toml"), "utf8");
+    assert.match(cargo, /opt-level = "z"/);
+    assert.match(cargo, /\[dev-dependencies\]/);
+    assert.match(cargo, /features = \["test"\]/);
+    assert.match(cargo, /tauri-plugin-autostart = "2"/);
+    assert.match(cargo, /tauri-plugin-single-instance = "2"/);
+
+    const libRs = readFileSync(join(dir, "src-tauri", "src", "lib.rs"), "utf8");
+    assert.match(libRs, /^pub mod commands;/m);
+
+    const cmdRs = readFileSync(join(dir, "src-tauri", "src", "commands.rs"), "utf8");
+    assert.match(cmdRs, /pub async fn kv_get<R: tauri::Runtime>\(app: AppHandle<R>/);
+    assert.match(cmdRs, /use tauri_plugin_dialog::DialogExt;/);
+    assert.match(cmdRs, /use tauri_plugin_store::StoreExt;/);
+    assert.match(cmdRs, /tauri::Theme::Dark/);
+
+    const replayRs = readFileSync(
+      join(dir, "src-tauri", "tests", "bye_electron_replay.rs"),
+      "utf8"
+    );
+    assert.match(replayRs, /tauri::test::mock_builder\(\)/);
+    assert.match(replayRs, /"f:read" \| "f_read"/);
+    assert.match(replayRs, /"kv:get" \| "kv_get"/);
+    assert.match(replayRs, /package_info_mut\(\)/);
+
+    const v = verifyProject({ targetDir: dir });
+    assert.equal(v.verdict, "VERIFIED");
+    assert.equal(v.portProgress.implementedCommands, 13);
+    assert.equal(v.portProgress.autoPortedCommands, 13);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
